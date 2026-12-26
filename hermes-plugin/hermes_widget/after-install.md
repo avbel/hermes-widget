@@ -50,5 +50,5 @@ hermes widget pair --url "https://<your-host>:10000" --label "iphone"
 To update a subdirectory install later, rerun:
 
 ```bash
-hermes plugins install <owner>/hermes-widget/hermes-plugin/hermes_widget --force --enable
+hermes plugins install avbel/hermes-widget/hermes-plugin/hermes_widget --force --enable
 ```

@@ -23,10 +23,10 @@ Install directly with Hermes's built-in plugin manager (supports monorepo subdir
 
 ```bash
 # From GitHub
-hermes plugins install <owner>/hermes-widget/hermes-plugin/hermes_widget --enable
+hermes plugins install avbel/hermes-widget/hermes-plugin/hermes_widget --enable
 
 # Or via SSH / local checkout
-hermes plugins install git@github.com:<owner>/hermes-widget.git#hermes-plugin/hermes_widget --enable
+hermes plugins install git@github.com:avbel/hermes-widget.git#hermes-plugin/hermes_widget --enable
 hermes plugins install file:///path/to/hermes-widget#hermes-plugin/hermes_widget --enable
 ```
 
@@ -43,7 +43,7 @@ hermes widget status
 To update a subdirectory install later (since `.git` is not kept for subdirectory clones):
 
 ```bash
-hermes plugins install <owner>/hermes-widget/hermes-plugin/hermes_widget --force --enable
+hermes plugins install avbel/hermes-widget/hermes-plugin/hermes_widget --force --enable
 hermes gateway restart
 ```
 

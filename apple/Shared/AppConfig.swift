@@ -10,7 +10,7 @@ enum AppConfig {
     static let widgetKind = "com.belchikov.aiwidget.slot"
     static let defaultSlotID = "daily-brief"
     static let minimumPluginVersion = SemanticVersion(major: 0, minor: 2, patch: 0)
-    static let pluginRepoSlug = "<owner>/hermes-widget"
+    static let pluginRepoSlug = "avbel/hermes-widget"
 
     static var apnsEnvironment: String {
         #if DEBUG
