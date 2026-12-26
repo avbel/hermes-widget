@@ -7,6 +7,12 @@ public enum WidgetFamilyKey: String, Codable, Sendable, CaseIterable, Hashable {
     case extraLarge
 }
 
+public enum WidgetOverflowMode: String, Codable, Sendable, Hashable, CaseIterable {
+    case auto
+    case fit
+    case truncate
+}
+
 public enum TextAlignmentToken: String, Codable, Sendable, Hashable {
     case leading
     case center
@@ -607,6 +613,7 @@ public struct WidgetPayload: Codable, Sendable, Hashable {
     public var updatedAt: String?
     public var refreshIntervalSeconds: Int?
     public var accentColor: String?
+    public var overflow: WidgetOverflowMode?
     public var body: WidgetNode
     public var families: [String: WidgetNode]?
 
@@ -616,6 +623,7 @@ public struct WidgetPayload: Codable, Sendable, Hashable {
         case updatedAt = "updated_at"
         case refreshIntervalSeconds = "refresh_interval_seconds"
         case accentColor = "accent_color"
+        case overflow
         case body, families
     }
 
@@ -626,6 +634,7 @@ public struct WidgetPayload: Codable, Sendable, Hashable {
         updatedAt: String? = nil,
         refreshIntervalSeconds: Int? = nil,
         accentColor: String? = nil,
+        overflow: WidgetOverflowMode? = nil,
         body: WidgetNode,
         families: [String: WidgetNode]? = nil
     ) {
@@ -635,8 +644,13 @@ public struct WidgetPayload: Codable, Sendable, Hashable {
         self.updatedAt = updatedAt
         self.refreshIntervalSeconds = refreshIntervalSeconds
         self.accentColor = accentColor
+        self.overflow = overflow
         self.body = body
         self.families = families
+    }
+
+    public var effectiveOverflow: WidgetOverflowMode {
+        overflow ?? .auto
     }
 
     public func node(for family: WidgetFamilyKey) -> WidgetNode {

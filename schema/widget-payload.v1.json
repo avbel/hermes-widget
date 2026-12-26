@@ -17,6 +17,10 @@
       "maximum": 86400
     },
     "accent_color": { "$ref": "#/$defs/ColorToken" },
+    "overflow": {
+      "type": "string",
+      "enum": ["auto", "fit", "truncate"]
+    },
     "body": { "$ref": "#/$defs/WidgetNode" },
     "families": {
       "type": "object",

@@ -276,6 +276,35 @@ private func fixturesRoot() -> URL {
     }
 }
 
+@Test func overflowModeDecodingAndPolicyResolution() throws {
+    let defaultJSON = #"{"schema_version":1,"body":{"type":"text","text":"hi"}}"#
+    let defaultPayload = try PayloadValidator.validate(data: Data(defaultJSON.utf8))
+    #expect(defaultPayload.overflow == nil)
+    #expect(defaultPayload.effectiveOverflow == .auto)
+
+    for raw in ["auto", "fit", "truncate"] {
+        let json = #"{"schema_version":1,"overflow":"\#(raw)","body":{"type":"text","text":"hi"}}"#
+        let decoded = try PayloadValidator.validate(data: Data(json.utf8))
+        #expect(decoded.overflow?.rawValue == raw)
+        let reencoded = try JSONDecoder().decode(WidgetPayload.self, from: JSONEncoder().encode(decoded))
+        #expect(reencoded.overflow?.rawValue == raw)
+    }
+
+    // auto: 1.0 -> 0.90 -> 0.80 -> clip at 0.80
+    #expect(WidgetOverflowPolicy.resolve(naturalHeight: 140, availableHeight: 150, mode: .auto) == (1.0, false))
+    #expect(WidgetOverflowPolicy.resolve(naturalHeight: 160, availableHeight: 150, mode: .auto) == (0.90, false))
+    #expect(WidgetOverflowPolicy.resolve(naturalHeight: 185, availableHeight: 150, mode: .auto) == (0.80, false))
+    #expect(WidgetOverflowPolicy.resolve(naturalHeight: 220, availableHeight: 150, mode: .auto) == (0.80, true))
+
+    // fit: scales down to 0.50, clips below 0.50
+    #expect(WidgetOverflowPolicy.resolve(naturalHeight: 290, availableHeight: 150, mode: .fit) == (0.50, false))
+    #expect(WidgetOverflowPolicy.resolve(naturalHeight: 340, availableHeight: 150, mode: .fit) == (0.50, true))
+
+    // truncate: never scales below 1.0
+    #expect(WidgetOverflowPolicy.resolve(naturalHeight: 140, availableHeight: 150, mode: .truncate) == (1.0, false))
+    #expect(WidgetOverflowPolicy.resolve(naturalHeight: 160, availableHeight: 150, mode: .truncate) == (1.0, true))
+}
+
 @Test func qrCodeDecoderRoundTripsHermesPairingURI() throws {
     let uri = "hermes-widget://pair?url=https%3A%2F%2Fhermes.example.ts.net%3A10000&token=hw_pair_test12345"
     let filter = try #require(CIFilter(name: "CIQRCodeGenerator"))

@@ -2,6 +2,117 @@ import Charts
 import SwiftUI
 import WidgetKit
 
+public enum WidgetOverflowPolicy {
+    public static func scaleSteps(for mode: WidgetOverflowMode) -> [CGFloat] {
+        switch mode {
+        case .auto:
+            return [1.0, 0.90, 0.80]
+        case .fit:
+            return [1.0, 0.90, 0.80, 0.70, 0.60, 0.50]
+        case .truncate:
+            return [1.0]
+        }
+    }
+
+    public static func resolve(
+        naturalHeight: CGFloat,
+        availableHeight: CGFloat,
+        mode: WidgetOverflowMode
+    ) -> (scale: CGFloat, clipped: Bool) {
+        let steps = scaleSteps(for: mode)
+        for step in steps {
+            if naturalHeight * step <= availableHeight {
+                return (step, false)
+            }
+        }
+        return (steps.last ?? 1.0, true)
+    }
+}
+
+private struct ScaledLayout: Layout {
+    let scale: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first, scale > 0 else { return .zero }
+        let unscaledWidth = proposal.width.map { $0 / scale }
+        let childSize = child.sizeThatFits(ProposedViewSize(width: unscaledWidth, height: nil))
+        return CGSize(
+            width: proposal.width ?? childSize.width * scale,
+            height: childSize.height * scale
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first, scale > 0, bounds.width > 0 else { return }
+        let unscaledWidth = bounds.width / scale
+        let naturalHeight = child.sizeThatFits(ProposedViewSize(width: unscaledWidth, height: nil)).height
+        child.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(
+                width: unscaledWidth,
+                height: max(naturalHeight, bounds.height / scale)
+            )
+        )
+    }
+}
+
+private struct AdaptiveOverflowContainer<Content: View>: View {
+    let mode: WidgetOverflowMode
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            switch mode {
+            case .auto:
+                scaledCandidate(1.0)
+                scaledCandidate(0.90)
+                scaledCandidate(0.80)
+                clippedFallback(0.80)
+            case .fit:
+                scaledCandidate(1.0)
+                scaledCandidate(0.90)
+                scaledCandidate(0.80)
+                scaledCandidate(0.70)
+                scaledCandidate(0.60)
+                scaledCandidate(0.50)
+                clippedFallback(0.50)
+            case .truncate:
+                scaledCandidate(1.0)
+                clippedFallback(1.0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func scaledCandidate(_ scale: CGFloat) -> some View {
+        ScaledLayout(scale: scale) {
+            content()
+                .scaleEffect(scale, anchor: .topLeading)
+        }
+    }
+
+    private func clippedFallback(_ scale: CGFloat) -> some View {
+        ScaledLayout(scale: scale) {
+            content()
+                .scaleEffect(scale, anchor: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
+        .mask(
+            LinearGradient(
+                stops: [
+                    .init(color: .black, location: 0.0),
+                    .init(color: .black, location: 0.86),
+                    .init(color: .clear, location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+    }
+}
+
 public struct LiquidGlassWidgetView: View {
     public let payload: WidgetPayload
     public let family: WidgetFamilyKey
@@ -17,10 +128,11 @@ public struct LiquidGlassWidgetView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            WidgetNodeView(
-                node: payload.node(for: family), accentColor: payload.accentColor, renderingMode: renderingMode
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            AdaptiveOverflowContainer(mode: payload.effectiveOverflow) {
+                WidgetNodeView(
+                    node: payload.node(for: family), accentColor: payload.accentColor, renderingMode: renderingMode
+                )
+            }
 
             if isStale {
                 HStack(spacing: 4) {
@@ -81,6 +193,7 @@ public struct WidgetNodeView: View {
                 .foregroundStyle(SemanticStyle.color(for: color, accentFallback: accentColor))
                 .multilineTextAlignment(SemanticStyle.textAlignment(alignment))
                 .lineLimit(lineLimit)
+                .minimumScaleFactor(lineLimit != nil ? 0.75 : 1.0)
                 .maybeWidgetAccentable(accented ?? false)
 
         case .symbol(let name, let size, let color, let accented):

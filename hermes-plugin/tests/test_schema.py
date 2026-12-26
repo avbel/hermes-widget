@@ -46,3 +46,29 @@ def test_rejects_oversized_payload() -> None:
     }
     errors = validate_payload(payload)
     assert any("bytes exceeds max" in e for e in errors)
+
+
+@pytest.mark.parametrize("overflow", ["auto", "fit", "truncate"])
+def test_accepts_valid_overflow_modes(overflow: str) -> None:
+    payload = {
+        "schema_version": 1,
+        "overflow": overflow,
+        "body": {"type": "text", "text": "ok"},
+    }
+    assert validate_payload(payload) == []
+
+
+def test_rejects_invalid_overflow_mode() -> None:
+    payload = {
+        "schema_version": 1,
+        "overflow": "zoom",
+        "body": {"type": "text", "text": "nope"},
+    }
+    errors = validate_payload(payload)
+    assert any("overflow" in e for e in errors)
+
+
+def test_root_and_bundled_schemas_match() -> None:
+    root_schema = Path(__file__).resolve().parents[2] / "schema" / "widget-payload.v1.json"
+    bundled_schema = Path(__file__).resolve().parents[1] / "hermes_widget" / "schema" / "widget-payload.v1.json"
+    assert root_schema.read_bytes() == bundled_schema.read_bytes()
