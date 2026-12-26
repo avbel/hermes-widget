@@ -34,7 +34,8 @@ WIDGET_UPDATE_SCHEMA: dict[str, Any] = {
         "Update a Hermes AI Widget slot on all paired Apple devices displaying that widget_id, "
         "or set a device-specific override when device_id is provided. "
         "Triggers immediate APNs widget push (OS 26+), silent background push (iOS 18), "
-        "and live SSE reload (macOS). " + _DSL_GUIDE
+        "and live SSE reload (macOS). Load skill_view('hermes-widget:hermes-widget') for layout recipes, "
+        "sizing, overflow control, and Liquid Glass best practices. " + _DSL_GUIDE
     ),
     "parameters": {
         "type": "object",

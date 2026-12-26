@@ -28,7 +28,15 @@ Check configuration status with:
 hermes widget status
 ```
 
-## 3. Start the server, restart Hermes, and pair a device
+## 3. Link the Hermes widget design skill (optional, recommended)
+
+Linking the bundled skill lets Hermes auto-discover layout recipes, family point budgets, and Liquid Glass best practices:
+
+```bash
+ln -sfn "$HERMES_HOME/plugins/hermes-widget/skills/hermes-widget" "$HERMES_HOME/skills/hermes-widget"
+```
+
+## 4. Start the server, restart Hermes, and pair a device
 
 ```bash
 hermes gateway restart

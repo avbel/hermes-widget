@@ -18,6 +18,7 @@ class FakePluginContext:
     def __init__(self) -> None:
         self.tools: dict[str, dict[str, Any]] = {}
         self.cli_commands: dict[str, Any] = {}
+        self.skills: dict[str, dict[str, Any]] = {}
 
     def register_tool(self, *, name: str, toolset: str, schema: dict, handler: Any, emoji: str = "", **_: Any) -> None:
         self.tools[name] = {"toolset": toolset, "schema": schema, "handler": handler, "emoji": emoji}
@@ -37,6 +38,9 @@ class FakePluginContext:
             "description": description,
         }
 
+    def register_skill(self, name: str, path: Path, description: str = "") -> None:
+        self.skills[name] = {"path": path, "description": description}
+
 
 def test_register_exposes_tools_and_cli(tmp_path: Path, capsys: Any) -> None:
     ctx = FakePluginContext()
@@ -48,6 +52,8 @@ def test_register_exposes_tools_and_cli(tmp_path: Path, capsys: Any) -> None:
         "widget_clear",
     }
     assert "widget" in ctx.cli_commands
+    assert "hermes-widget" in ctx.skills
+    assert ctx.skills["hermes-widget"]["path"].is_file()
 
     entry = ctx.cli_commands["widget"]
     parser = argparse.ArgumentParser()
@@ -200,3 +206,26 @@ def test_plugin_version_matches_manifests() -> None:
     assert hermes_widget.__version__ == PLUGIN_VERSION
     assert manifest["version"] == PLUGIN_VERSION
     assert pyproject["project"]["version"] == PLUGIN_VERSION
+
+
+def test_skill_frontmatter_and_json_recipes_are_valid() -> None:
+    import re
+
+    import yaml
+
+    from hermes_widget.validator import validate_payload
+
+    skill_path = Path(__file__).resolve().parent.parent / "hermes_widget" / "skills" / "hermes-widget" / "SKILL.md"
+    text = skill_path.read_text(encoding="utf-8")
+    parts = text.split("---", 2)
+    assert len(parts) == 3, "Expected YAML frontmatter delimited by ---"
+    frontmatter = yaml.safe_load(parts[1])
+    assert frontmatter["name"] == "hermes-widget"
+    assert frontmatter["version"] == "0.2.0"
+
+    blocks = re.findall(r"```json\s*\n(.*?)\n```", parts[2], flags=re.DOTALL)
+    assert len(blocks) == 4
+    for idx, block in enumerate(blocks):
+        payload = json.loads(block)
+        errors = validate_payload(payload)
+        assert errors == [], f"Recipe #{idx + 1} invalid: {errors}"
