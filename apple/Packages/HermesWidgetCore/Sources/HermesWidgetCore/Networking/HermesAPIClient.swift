@@ -59,6 +59,40 @@ public struct HermesAPIClient: Sendable {
         self.encoder = JSONEncoder()
     }
 
+    public func checkPluginHealth(
+        baseURL: URL,
+        minimumVersion: SemanticVersion
+    ) async -> PluginCompatibilityStatus {
+        let url = endpoint(baseURL: baseURL, path: "health")
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 10
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse else {
+                return .notInstalled(detail: "Invalid response from server /health endpoint.")
+            }
+            if http.statusCode == 404 || http.statusCode == 405 {
+                return .notInstalled(
+                    detail: "Server did not expose /health (HTTP \(http.statusCode))."
+                )
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                return .notInstalled(
+                    detail: "Unexpected /health status (HTTP \(http.statusCode))."
+                )
+            }
+            guard let health = try? decoder.decode(ServerHealthResponse.self, from: data) else {
+                return .notInstalled(detail: "Server responded on /health with an unrecognized payload.")
+            }
+            return PluginCompatibilityStatus.evaluatePluginCompatibility(
+                health: health,
+                minimumVersion: minimumVersion
+            )
+        } catch {
+            return .unreachable(detail: error.localizedDescription)
+        }
+    }
+
     public func pair(baseURL: URL, request body: PairRequest) async throws -> PairResponse {
         let url = endpoint(baseURL: baseURL, path: "v1/devices/pair")
         var req = URLRequest(url: url)

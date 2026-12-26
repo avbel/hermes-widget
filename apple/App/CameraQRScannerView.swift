@@ -5,15 +5,27 @@
     struct CameraQRScannerSheet: View {
         let onScanned: (String) -> Void
         @Environment(\.dismiss) private var dismiss
+        @State private var scannerError: String?
 
         var body: some View {
             NavigationStack {
                 Group {
-                    if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-                        DataScannerRepresentable { payload in
-                            onScanned(payload)
-                            dismiss()
-                        }
+                    if let scannerError {
+                        ContentUnavailableView(
+                            "Scanner Error",
+                            systemImage: "exclamationmark.triangle.fill",
+                            description: Text(scannerError)
+                        )
+                    } else if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+                        DataScannerRepresentable(
+                            onScanned: { payload in
+                                onScanned(payload)
+                                dismiss()
+                            },
+                            onError: { message in
+                                scannerError = message
+                            }
+                        )
                         .ignoresSafeArea(edges: .bottom)
                     } else {
                         ContentUnavailableView(
@@ -40,6 +52,7 @@
 
     private struct DataScannerRepresentable: UIViewControllerRepresentable {
         let onScanned: (String) -> Void
+        let onError: (String) -> Void
 
         func makeCoordinator() -> Coordinator {
             Coordinator(onScanned: onScanned)
@@ -54,7 +67,14 @@
                 isHighlightingEnabled: true
             )
             scanner.delegate = context.coordinator
-            try? scanner.startScanning()
+            do {
+                try scanner.startScanning()
+            } catch {
+                let message = "Failed to start QR scanner: \(error.localizedDescription)"
+                Task { @MainActor in
+                    onError(message)
+                }
+            }
             return scanner
         }
 

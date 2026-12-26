@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from hermes_widget.server import create_app
 from hermes_widget.store import WidgetStore
+from hermes_widget.version import API_VERSION, PLUGIN_NAME, PLUGIN_VERSION
 
 
 def _payload(title: str) -> dict:
@@ -23,7 +24,11 @@ def test_server_pair_auth_etag_override_and_notify(tmp_path: Path) -> None:
     app = create_app(store, internal_token="secret-internal")
     try:
         with TestClient(app) as client:
-            assert client.get("/health").json()["status"] == "ok"
+            health = client.get("/health").json()
+            assert health["status"] == "ok"
+            assert health["plugin"] == PLUGIN_NAME
+            assert health["plugin_version"] == PLUGIN_VERSION
+            assert health["api_version"] == API_VERSION
 
             pair_tok, _ = store.create_pairing_token()
             pair_resp = client.post(
@@ -38,6 +43,9 @@ def test_server_pair_auth_etag_override_and_notify(tmp_path: Path) -> None:
                 },
             )
             assert pair_resp.status_code == 200
+            assert pair_resp.json()["plugin"] == PLUGIN_NAME
+            assert pair_resp.json()["plugin_version"] == PLUGIN_VERSION
+            assert pair_resp.json()["api_version"] == API_VERSION
             device_id = pair_resp.json()["device"]["device_id"]
             bearer = pair_resp.json()["bearer_token"]
             headers = {"Authorization": f"Bearer {bearer}"}

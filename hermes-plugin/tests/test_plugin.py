@@ -185,3 +185,18 @@ async def test_dispatcher_logs_apns_outcomes_without_leaking_token(tmp_path: Pat
         assert refreshed_bad is not None and refreshed_bad.apns_token is None
     finally:
         store.close()
+
+
+def test_plugin_version_matches_manifests() -> None:
+    import tomllib
+
+    import yaml
+
+    from hermes_widget.version import PLUGIN_VERSION
+
+    plugin_root = Path(__file__).resolve().parent.parent
+    manifest = yaml.safe_load((plugin_root / "hermes_widget" / "plugin.yaml").read_text(encoding="utf-8"))
+    pyproject = tomllib.loads((plugin_root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert hermes_widget.__version__ == PLUGIN_VERSION
+    assert manifest["version"] == PLUGIN_VERSION
+    assert pyproject["project"]["version"] == PLUGIN_VERSION

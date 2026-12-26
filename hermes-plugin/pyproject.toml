@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hermes-widget"
-version = "0.1.0"
+version = "0.2.0"
 description = "Hermes Agent plugin, HTTP/SSE server, and APNs dispatcher for iOS/iPadOS 18+ and macOS 15+ Liquid Glass widgets"
 requires-python = ">=3.11"
 dependencies = [

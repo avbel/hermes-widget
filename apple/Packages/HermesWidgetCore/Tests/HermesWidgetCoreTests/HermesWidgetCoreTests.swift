@@ -196,6 +196,84 @@ private func fixturesRoot() -> URL {
         #expect(received[1].widgetId == "test2")
         #expect(received[1].revision == 1)
     }
+
+    @Test func checkPluginHealthCoversCompatibleOutdatedNotInstalledAndUnreachable() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let client = HermesAPIClient(session: URLSession(configuration: config))
+        let baseURL = URL(string: "https://hermes.example.ts.net")!
+        let minVersion = SemanticVersion(major: 0, minor: 2, patch: 0)
+
+        // Compatible
+        MockURLProtocol.handler = { req in
+            #expect(req.value(forHTTPHeaderField: "Authorization") == nil)
+            let body =
+                #"{"status":"ok","plugin":"hermes-widget","plugin_version":"0.2.0","api_version":1,"apns_configured":true}"#
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (resp, Data(body.utf8))
+        }
+        let ok = await client.checkPluginHealth(baseURL: baseURL, minimumVersion: minVersion)
+        #expect(ok == .compatible(version: "0.2.0", apnsConfigured: true))
+        #expect(ok.isCompatible == true)
+        #expect(ok.needsSetupGuide == false)
+
+        // Outdated explicit version
+        MockURLProtocol.handler = { req in
+            let body =
+                #"{"status":"ok","plugin":"hermes-widget","plugin_version":"0.1.0","api_version":1,"apns_configured":false}"#
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (resp, Data(body.utf8))
+        }
+        let old = await client.checkPluginHealth(baseURL: baseURL, minimumVersion: minVersion)
+        #expect(old == .outdated(installed: "0.1.0", required: "0.2.0"))
+        #expect(old.needsSetupGuide == true)
+
+        // Outdated legacy server without plugin / plugin_version
+        MockURLProtocol.handler = { req in
+            let body = #"{"status":"ok","apns_configured":true,"timestamp":123}"#
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (resp, Data(body.utf8))
+        }
+        let legacy = await client.checkPluginHealth(baseURL: baseURL, minimumVersion: minVersion)
+        #expect(legacy == .outdated(installed: "0.1.0", required: "0.2.0"))
+        #expect(legacy.needsSetupGuide == true)
+
+        // Not installed (404)
+        MockURLProtocol.handler = { req in
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!
+            return (resp, Data())
+        }
+        let missing404 = await client.checkPluginHealth(baseURL: baseURL, minimumVersion: minVersion)
+        if case .notInstalled = missing404 {
+            #expect(missing404.needsSetupGuide == true)
+        } else {
+            Issue.record("Expected .notInstalled for 404, got \(missing404)")
+        }
+
+        // Not installed (unrelated /health JSON)
+        MockURLProtocol.handler = { req in
+            let body = #"{"status":"ok","service":"other"}"#
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (resp, Data(body.utf8))
+        }
+        let unrelated = await client.checkPluginHealth(baseURL: baseURL, minimumVersion: minVersion)
+        if case .notInstalled = unrelated {
+            #expect(unrelated.needsSetupGuide == true)
+        } else {
+            Issue.record("Expected .notInstalled for unrelated health JSON, got \(unrelated)")
+        }
+
+        // Unreachable
+        MockURLProtocol.handler = { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+        let down = await client.checkPluginHealth(baseURL: baseURL, minimumVersion: minVersion)
+        if case .unreachable = down {
+            #expect(down.needsSetupGuide == false)
+        } else {
+            Issue.record("Expected .unreachable, got \(down)")
+        }
+    }
 }
 
 @Test func qrCodeDecoderRoundTripsHermesPairingURI() throws {
@@ -218,4 +296,23 @@ private func fixturesRoot() -> URL {
     let parsed = try #require(PairingURIParser.parse(decoded))
     #expect(parsed.url == "https://hermes.example.ts.net:10000")
     #expect(parsed.token == "hw_pair_test12345")
+}
+
+@Test func semanticVersionComparisonAndParsing() throws {
+    let v010 = try #require(SemanticVersion(parsing: "0.1.0"))
+    let v020 = try #require(SemanticVersion(parsing: "0.2.0"))
+    let v020Prefix = try #require(SemanticVersion(parsing: "v0.2.0"))
+    let v020Meta = try #require(SemanticVersion(parsing: "0.2.0-rc1+build.4"))
+    let v0100 = try #require(SemanticVersion(parsing: "0.10.0"))
+    let v099 = try #require(SemanticVersion(parsing: "0.9.9"))
+    let v100 = try #require(SemanticVersion(parsing: "1.0.0"))
+
+    #expect(v010 < v020)
+    #expect(v0100 > v020)
+    #expect(v020Prefix == v020)
+    #expect(v020Meta == v020)
+    #expect(v100 > v099)
+    #expect(SemanticVersion(parsing: "0.2") == nil)
+    #expect(SemanticVersion(parsing: "abc") == nil)
+    #expect(SemanticVersion(parsing: "-1.0.0") == nil)
 }

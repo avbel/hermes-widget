@@ -50,18 +50,21 @@ import WidgetKit
 #endif
 
 enum PushTokenSync {
-    static func syncWidgetPushInfoIfAvailable() async {
+    @discardableResult
+    static func syncWidgetPushInfoIfAvailable() async -> String? {
         if #available(iOS 26.0, macOS 26.0, *) {
-            guard let info = await WidgetCenter.shared.currentPushInfo else { return }
+            guard let info = await WidgetCenter.shared.currentPushInfo else { return nil }
             let hex = info.token.map { String(format: "%02x", $0) }.joined()
-            await upload(tokenHex: hex, pushMode: "widget")
+            return await upload(tokenHex: hex, pushMode: "widget")
         }
+        return nil
     }
 
-    static func upload(tokenHex: String, pushMode: String) async {
+    @discardableResult
+    static func upload(tokenHex: String, pushMode: String) async -> String? {
         let store = AppConfig.makeStore()
         guard let credentials = AppConfig.loadCredentials(from: store) else {
-            return
+            return nil
         }
         let registration = DevicePushRegistration(
             apnsToken: tokenHex,
@@ -69,7 +72,12 @@ enum PushTokenSync {
             pushMode: pushMode,
             osVersion: AppConfig.osVersionString
         )
-        _ = try? await HermesAPIClient().registerPushToken(credentials: credentials, registration: registration)
+        do {
+            _ = try await HermesAPIClient().registerPushToken(credentials: credentials, registration: registration)
+            return nil
+        } catch {
+            return "Push token registration failed: \(error.localizedDescription)"
+        }
     }
 
     static func refreshSlot(widgetId: String) async -> Bool {

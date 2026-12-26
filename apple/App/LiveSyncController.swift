@@ -11,6 +11,7 @@ final class LiveSyncController {
     var isConnectedSSE = false
     var lastError: String?
     var lastEventAt: Date?
+    var pluginStatus: PluginCompatibilityStatus = .checking
 
     private let store = AppConfig.makeStore()
     private let api = HermesAPIClient()
@@ -40,9 +41,26 @@ final class LiveSyncController {
         credentials = creds
         lastError = nil
 
-        await PushTokenSync.syncWidgetPushInfoIfAvailable()
+        await checkPluginHealth()
+        if let pushError = await PushTokenSync.syncWidgetPushInfoIfAvailable() {
+            lastError = pushError
+        }
         await refreshSlots()
         startSSE()
+    }
+
+    @discardableResult
+    func checkPluginHealth() async -> PluginCompatibilityStatus {
+        guard let credentials else {
+            pluginStatus = .checking
+            return .checking
+        }
+        let status = await api.checkPluginHealth(
+            baseURL: credentials.baseURL,
+            minimumVersion: AppConfig.minimumPluginVersion
+        )
+        pluginStatus = status
+        return status
     }
 
     func disconnect() {
@@ -51,6 +69,7 @@ final class LiveSyncController {
         credentials = nil
         slots = []
         lastError = nil
+        pluginStatus = .checking
     }
 
     func refreshSlots() async {
@@ -58,8 +77,12 @@ final class LiveSyncController {
         do {
             let fetched = try await api.listSlots(credentials: credentials)
             slots = fetched
-            try? store.saveSlots(fetched)
-            lastError = nil
+            do {
+                try store.saveSlots(fetched)
+                lastError = nil
+            } catch {
+                lastError = "Cache write failed: \(error.localizedDescription)"
+            }
         } catch {
             lastError = error.localizedDescription
         }
@@ -75,9 +98,13 @@ final class LiveSyncController {
             )
             switch result {
             case .updated(let envelope):
-                _ = try? store.save(envelope)
+                do {
+                    _ = try store.save(envelope)
+                    lastError = nil
+                } catch {
+                    lastError = "Cache write failed: \(error.localizedDescription)"
+                }
                 WidgetCenter.shared.reloadTimelines(ofKind: AppConfig.widgetKind)
-                lastError = nil
                 return envelope.payload
             case .notModified:
                 return store.load(widgetId: widgetId)?.envelope.payload

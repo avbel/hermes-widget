@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from .apns import APNsClient
 from .store import DeviceRecord, WidgetStore, WidgetStoreError
+from .version import API_VERSION, PLUGIN_NAME, PLUGIN_VERSION
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
@@ -105,7 +106,7 @@ def create_app(
     internal_token: str | None = None,
     sse_keepalive_seconds: float = 25.0,
 ) -> FastAPI:
-    app = FastAPI(title="Hermes Widget API", version="0.1.0")
+    app = FastAPI(title="Hermes Widget API", version=PLUGIN_VERSION)
     hub = SSEHub()
     app.state.store = store
     app.state.hub = hub
@@ -132,6 +133,9 @@ def create_app(
     async def health() -> dict[str, Any]:
         return {
             "status": "ok",
+            "plugin": PLUGIN_NAME,
+            "plugin_version": PLUGIN_VERSION,
+            "api_version": API_VERSION,
             "apns_configured": apns_client is not None,
             "timestamp": time.time(),
         }
@@ -154,6 +158,9 @@ def create_app(
         return {
             "device": result.device.to_public_dict(),
             "bearer_token": result.bearer_token,
+            "plugin": PLUGIN_NAME,
+            "plugin_version": PLUGIN_VERSION,
+            "api_version": API_VERSION,
         }
 
     @app.post("/v1/devices/{device_id}/push-token")

@@ -21,8 +21,15 @@ struct HermesWidgetApp: App {
             }
             .task {
                 if let creds = controller.credentials {
-                    try? AppConfig.saveCredentials(creds)
-                    await PushTokenSync.syncWidgetPushInfoIfAvailable()
+                    do {
+                        try AppConfig.saveCredentials(creds)
+                    } catch {
+                        controller.lastError = "Failed to save credentials: \(error.localizedDescription)"
+                    }
+                    await controller.checkPluginHealth()
+                    if let pushError = await PushTokenSync.syncWidgetPushInfoIfAvailable() {
+                        controller.lastError = pushError
+                    }
                     await controller.refreshSlots()
                     controller.startSSE()
                 }
@@ -30,7 +37,10 @@ struct HermesWidgetApp: App {
             .onChange(of: scenePhase) { _, newPhase in
                 guard newPhase == .active, controller.credentials != nil else { return }
                 Task {
-                    await PushTokenSync.syncWidgetPushInfoIfAvailable()
+                    await controller.checkPluginHealth()
+                    if let pushError = await PushTokenSync.syncWidgetPushInfoIfAvailable() {
+                        controller.lastError = pushError
+                    }
                     await controller.refreshSlots()
                     controller.startSSE()
                 }
@@ -45,7 +55,11 @@ struct HermesWidgetApp: App {
                     return
                 }
                 Task {
-                    try? await controller.applyPairing(url: serverURL, token: token, deviceName: "Apple Device")
+                    do {
+                        try await controller.applyPairing(url: serverURL, token: token, deviceName: "Apple Device")
+                    } catch {
+                        controller.lastError = error.localizedDescription
+                    }
                 }
             }
         }

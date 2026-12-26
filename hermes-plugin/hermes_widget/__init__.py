@@ -6,8 +6,10 @@ from typing import Any
 
 from .cli import dispatch_parsed, setup_subparser
 from .tools import TOOL_SPECS, make_handlers
+from .version import PLUGIN_VERSION
 
-__all__ = ["register"]
+__version__ = PLUGIN_VERSION
+__all__ = ["__version__", "register"]
 
 
 def register(ctx: Any) -> None:

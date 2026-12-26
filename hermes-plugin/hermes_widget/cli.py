@@ -12,6 +12,7 @@ from typing import Sequence
 
 from .apns import APNsClient, APNsConfig
 from .store import DEFAULT_DB_PATH, WidgetStore
+from .version import API_VERSION, PLUGIN_NAME, PLUGIN_VERSION
 
 
 def setup_subparser(parser: argparse.ArgumentParser) -> None:
@@ -96,6 +97,9 @@ def dispatch_parsed(args: argparse.Namespace, *, store: WidgetStore | None = Non
         if command == "status":
             apns_cfg = APNsConfig.from_env()
             report = {
+                "plugin": PLUGIN_NAME,
+                "plugin_version": PLUGIN_VERSION,
+                "api_version": API_VERSION,
                 "db_path": str(st.db_path),
                 "apns_configured": apns_cfg is not None,
                 "devices": [d.to_public_dict() for d in st.list_devices()],

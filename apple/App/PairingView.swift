@@ -25,6 +25,9 @@ struct PairingView: View {
         @State private var isShowingCameraScanner = false
     #endif
     @State private var isSubmitting = false
+    @State private var isCheckingServer = false
+    @State private var serverCheckStatus: PluginCompatibilityStatus?
+    @State private var isShowingSetupGuide = false
     @State private var isConfirmingDisconnect = false
     @State private var errorMessage: String?
 
@@ -117,9 +120,28 @@ struct PairingView: View {
                         Text("Server URL")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
-                        TextField("https://hermes.tailnet.ts.net", text: $serverURL)
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
+                        HStack {
+                            TextField("https://hermes.tailnet.ts.net", text: $serverURL)
+                                .textFieldStyle(.roundedBorder)
+                                .autocorrectionDisabled()
+                            Button {
+                                Task { await checkServer() }
+                            } label: {
+                                if isCheckingServer {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Text("Check Server")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(
+                                isCheckingServer || serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+
+                        if let serverCheckStatus {
+                            serverStatusRow(serverCheckStatus)
+                        }
 
                         Text("One-Time Pairing Token")
                             .font(.caption.weight(.medium))
@@ -136,10 +158,59 @@ struct PairingView: View {
                     .padding()
                     .adaptiveGlassCard(cornerRadius: 20)
 
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
+                    Button {
+                        isShowingSetupGuide = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "puzzlepiece.extension")
+                            Text("First time? How to install the Hermes plugin")
+                                .font(.footnote.weight(.medium))
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal)
+                    .padding(.vertical, 10)
+                    .adaptiveGlassCard(cornerRadius: 16)
+
+                    if let banner = activeErrorBanner {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: banner.icon)
+                                    .foregroundStyle(banner.color)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(banner.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(banner.color)
+                                    Text(banner.message)
+                                        .font(.footnote)
+                                        .foregroundStyle(.primary)
+                                        .textSelection(.enabled)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            if banner.showSetupGuide {
+                                Button("View Install / Update Instructions") {
+                                    isShowingSetupGuide = true
+                                }
+                                .font(.footnote.weight(.medium))
+                                .buttonStyle(.bordered)
+                                .tint(banner.color)
+                            }
+                        }
+                        .padding()
+                        .background(
+                            banner.color.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 16)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16)
+                                .strokeBorder(banner.color.opacity(0.45), lineWidth: 1)
+                        )
                     }
 
                     Button {
@@ -203,6 +274,12 @@ struct PairingView: View {
                 {
                     serverURL = existing
                 }
+                if serverCheckStatus == nil,
+                    controller.credentials != nil,
+                    controller.pluginStatus != .checking
+                {
+                    serverCheckStatus = controller.pluginStatus
+                }
             }
             #if os(macOS)
                 .onChange(of: selectedPhotoItem) { _, newItem in
@@ -217,6 +294,16 @@ struct PairingView: View {
                     }
                 }
             #endif
+            .sheet(isPresented: $isShowingSetupGuide) {
+                PluginSetupGuideView(
+                    status: serverCheckStatus ?? .checking,
+                    errorMessage: errorMessage ?? controller.lastError,
+                    onRecheck: serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? nil
+                        : { await checkServer() },
+                    onDismiss: { isShowingSetupGuide = false }
+                )
+            }
         }
     }
 
@@ -239,8 +326,15 @@ struct PairingView: View {
                 isDecodingQR = false
                 selectedPhotoItem = nil
             }
-            guard let data = try? await item.loadTransferable(type: Data.self) else {
-                errorMessage = "Could not load the selected photo."
+            let data: Data
+            do {
+                guard let loaded = try await item.loadTransferable(type: Data.self) else {
+                    errorMessage = "Could not load the selected photo."
+                    return
+                }
+                data = loaded
+            } catch {
+                errorMessage = "Could not load the selected photo: \(error.localizedDescription)"
                 return
             }
             let decoded = await Task.detached {
@@ -264,6 +358,123 @@ struct PairingView: View {
         errorMessage = nil
     }
 
+    private var activeErrorBanner: (icon: String, color: Color, title: String, message: String, showSetupGuide: Bool)? {
+        var lines: [String] = []
+        var title = "Connection Error"
+        var icon = "exclamationmark.triangle.fill"
+        var color: Color = .red
+        var showSetupGuide = false
+
+        if let serverCheckStatus {
+            switch serverCheckStatus {
+            case .notInstalled(let detail):
+                title = "Hermes Widget Plugin Not Installed"
+                icon = "xmark.octagon.fill"
+                color = .red
+                showSetupGuide = true
+                lines.append(detail)
+            case .outdated(let installed, let required):
+                title = "Hermes Widget Plugin Outdated"
+                icon = "exclamationmark.triangle.fill"
+                color = .orange
+                showSetupGuide = true
+                let currentLabel = installed.map { "v\($0)" } ?? "unknown version"
+                lines.append("Detected \(currentLabel), but this app requires hermes-widget v\(required)+.")
+            case .unreachable(let detail):
+                title = "Hermes Connection Not Established"
+                icon = "wifi.exclamationmark"
+                color = .red
+                showSetupGuide = true
+                lines.append(detail)
+            case .checking, .compatible:
+                break
+            }
+        }
+
+        if let errorMessage, !errorMessage.isEmpty, !lines.contains(errorMessage) {
+            lines.append(errorMessage)
+        }
+        if let lastError = controller.lastError, !lastError.isEmpty, !lines.contains(lastError) {
+            lines.append(lastError)
+        }
+
+        guard !lines.isEmpty else { return nil }
+        return (icon, color, title, lines.joined(separator: "\n"), showSetupGuide)
+    }
+
+    @ViewBuilder
+    private func serverStatusRow(_ status: PluginCompatibilityStatus) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            switch status {
+            case .checking:
+                ProgressView()
+                    .controlSize(.small)
+                Text("Checking server…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .compatible(let version, let apnsConfigured):
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text(apnsConfigured ? "Plugin v\(version) ready · APNs OK" : "Plugin v\(version) ready · APNs unset")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+                    .textSelection(.enabled)
+            case .outdated(let installed, let required):
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text("Update needed (\(installed.map { "v\($0)" } ?? "old") → v\(required)+)")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .textSelection(.enabled)
+                Spacer()
+                Button("How to Update") {
+                    isShowingSetupGuide = true
+                }
+                .font(.caption.weight(.medium))
+            case .notInstalled(let detail):
+                Image(systemName: "xmark.octagon.fill")
+                    .foregroundStyle(.red)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                Spacer()
+                Button("Install Guide") {
+                    isShowingSetupGuide = true
+                }
+                .font(.caption.weight(.medium))
+            case .unreachable(let detail):
+                Image(systemName: "wifi.exclamationmark")
+                    .foregroundStyle(.red)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    @discardableResult
+    private func checkServer() async -> PluginCompatibilityStatus {
+        guard let url = URL(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https"
+        else {
+            let invalid = PluginCompatibilityStatus.unreachable(detail: "Enter a valid http:// or https:// server URL.")
+            serverCheckStatus = invalid
+            return invalid
+        }
+        isCheckingServer = true
+        serverCheckStatus = .checking
+        let result = await HermesAPIClient().checkPluginHealth(
+            baseURL: url,
+            minimumVersion: AppConfig.minimumPluginVersion
+        )
+        serverCheckStatus = result
+        isCheckingServer = false
+        return result
+    }
+
     private func submitPairing() async {
         guard let url = URL(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)),
             let scheme = url.scheme?.lowercased(),
@@ -274,6 +485,27 @@ struct PairingView: View {
         }
         isSubmitting = true
         errorMessage = nil
+
+        let status = await checkServer()
+        switch status {
+        case .unreachable(let detail):
+            errorMessage = "Could not connect to Hermes server: \(detail)"
+            isSubmitting = false
+            return
+        case .notInstalled(let detail):
+            errorMessage = "Hermes Widget plugin is not installed: \(detail)"
+            isSubmitting = false
+            return
+        case .outdated(let installed, let required):
+            let currentLabel = installed.map { "v\($0)" } ?? "unknown"
+            errorMessage =
+                "Hermes Widget plugin is outdated (\(currentLabel) → requires v\(required)+). Update the plugin and retry."
+            isSubmitting = false
+            return
+        case .checking, .compatible:
+            break
+        }
+
         do {
             try await controller.applyPairing(
                 url: url,
