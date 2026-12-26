@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "title": "Too Deep",
+  "body": {
+    "type": "vstack",
+    "children": [{
+      "type": "hstack",
+      "children": [{
+        "type": "vstack",
+        "children": [{
+          "type": "hstack",
+          "children": [{
+            "type": "vstack",
+            "children": [{
+              "type": "hstack",
+              "children": [{
+                "type": "vstack",
+                "children": [{ "type": "text", "text": "Depth 7 exceeds max 6" }]
+              }]
+            }]
+          }]
+        }]
+      }]
+    }]
+  }
+}

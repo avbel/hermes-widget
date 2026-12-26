@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "title": "Daily Brief",
+  "subtitle": "Saturday, Dec 26",
+  "updated_at": "2026-12-26T15:30:00Z",
+  "refresh_interval_seconds": 900,
+  "accent_color": "cyan",
+  "body": {
+    "type": "vstack",
+    "alignment": "leading",
+    "spacing": 8,
+    "children": [
+      {
+        "type": "hstack",
+        "alignment": "center",
+        "spacing": 6,
+        "children": [
+          { "type": "symbol", "name": "sparkles", "size": 16, "color": "accent", "accented": true },
+          { "type": "text", "text": "**Daily Brief**", "style": "headline", "markdown": true, "accented": true },
+          { "type": "spacer" },
+          { "type": "badge", "text": "3 Open", "symbol": "tray.fill", "color": "positive", "accented": true }
+        ]
+      },
+      { "type": "divider" },
+      {
+        "type": "text",
+        "text": "• Deploy `hermes-widget` v1\n• Review *Tailscale* ACLs\n• Reply to **Alex** on PR #42",
+        "markdown": true,
+        "style": "footnote",
+        "color": "secondary",
+        "line_limit": 4
+      },
+      {
+        "type": "grid",
+        "columns": 2,
+        "spacing": 8,
+        "children": [
+          { "type": "metric", "label": "Focus", "value": "3.5h", "delta": "+40m", "delta_color": "positive", "symbol": "timer", "accented": true },
+          { "type": "metric", "label": "Inbox", "value": "4", "delta": "-7", "delta_color": "positive", "symbol": "envelope.fill" }
+        ]
+      }
+    ]
+  },
+  "families": {
+    "small": {
+      "type": "vstack",
+      "alignment": "leading",
+      "spacing": 6,
+      "children": [
+        { "type": "badge", "text": "Brief", "symbol": "sparkles", "color": "accent", "accented": true },
+        { "type": "metric", "label": "Open Tasks", "value": "3", "accented": true },
+        { "type": "text", "text": "Next: **PR #42**", "markdown": true, "style": "caption", "color": "secondary", "line_limit": 1 }
+      ]
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "title": "Cluster Health",
+  "updated_at": "2026-12-26T15:32:00Z",
+  "refresh_interval_seconds": 300,
+  "accent_color": "mint",
+  "body": {
+    "type": "vstack",
+    "alignment": "leading",
+    "spacing": 8,
+    "children": [
+      {
+        "type": "hstack",
+        "spacing": 8,
+        "children": [
+          { "type": "metric", "label": "CPU", "value": "38%", "delta": "OK", "delta_color": "positive", "symbol": "cpu", "accented": true },
+          { "type": "spacer" },
+          { "type": "metric", "label": "RAM", "value": "11.2G", "delta": "70%", "delta_color": "warning", "symbol": "memorychip" }
+        ]
+      },
+      {
+        "type": "progress",
+        "label": "Memory Budget",
+        "value": 11.2,
+        "total": 16.0,
+        "color": "warning",
+        "show_value": true,
+        "accented": true
+      },
+      {
+        "type": "chart",
+        "kind": "area",
+        "height": 68,
+        "color": "accent",
+        "show_axes": false,
+        "accented": true,
+        "points": [
+          { "label": "10m", "value": 24 },
+          { "label": "8m", "value": 31 },
+          { "label": "6m", "value": 45 },
+          { "label": "4m", "value": 36 },
+          { "label": "2m", "value": 42 },
+          { "label": "now", "value": 38 }
+        ]
+      }
+    ]
+  }
+}

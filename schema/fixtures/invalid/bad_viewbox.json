@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "title": "Bad ViewBox",
+  "body": {
+    "type": "canvas",
+    "view_box": [0, 100],
+    "ops": [
+      { "op": "circle", "cx": 10, "cy": 10, "radius": 5, "fill": "accent" }
+    ]
+  }
+}

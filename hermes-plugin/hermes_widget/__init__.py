@@ -1,0 +1,31 @@
+"""Hermes Agent plugin entrypoint for hermes-widget."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .cli import dispatch_parsed, setup_subparser
+from .tools import TOOL_SPECS, make_handlers
+
+__all__ = ["register"]
+
+
+def register(ctx: Any) -> None:
+    """Register hermes-widget tools and CLI command with Hermes Agent."""
+    handlers = make_handlers()
+    for name, schema, emoji in TOOL_SPECS:
+        ctx.register_tool(
+            name=name,
+            toolset="widget",
+            schema=schema,
+            handler=handlers[name],
+            emoji=emoji,
+        )
+
+    if hasattr(ctx, "register_cli_command"):
+        ctx.register_cli_command(
+            name="widget",
+            help="Manage Hermes AI Widget server, pairing, and pushes.",
+            setup_fn=setup_subparser,
+            handler_fn=dispatch_parsed,
+        )
