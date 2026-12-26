@@ -21,7 +21,11 @@ def setup_subparser(parser: argparse.ArgumentParser) -> None:
     sub = parser.add_subparsers(dest="widget_command", required=True)
 
     serve = sub.add_parser("serve", help="Run the FastAPI HTTP/SSE widget API server.")
-    serve.add_argument("--host", default="127.0.0.1", help="Bind address (use 0.0.0.0 for LAN/Tailscale).")
+    serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind address (keep 127.0.0.1 behind Tailscale Serve/Funnel or a TLS reverse proxy; only use 0.0.0.0 with a LAN firewall).",
+    )
     serve.add_argument("--port", type=int, default=8787, help="Port to bind.")
 
     pair = sub.add_parser("pair", help="Create a one-time pairing token for an Apple device.")
@@ -71,7 +75,7 @@ def dispatch_parsed(args: argparse.Namespace, *, store: WidgetStore | None = Non
             apns_client = APNsClient(apns_cfg) if apns_cfg else None
             internal_token = os.environ.get("HERMES_WIDGET_INTERNAL_TOKEN")
             app = create_app(st, apns_client=apns_client, internal_token=internal_token)
-            uvicorn.run(app, host=args.host, port=args.port)
+            uvicorn.run(app, host=args.host, port=args.port, timeout_graceful_shutdown=5)
             return 0
 
         if command == "pair":

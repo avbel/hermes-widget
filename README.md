@@ -98,7 +98,8 @@ Wants=network-online.target
 Type=exec
 WorkingDirectory=%h/.hermes
 Environment="HERMES_HOME=%h/.hermes"
-ExecStart=%h/.hermes/hermes-agent/.hermes/bin/hermes widget serve --host 0.0.0.0 --port 8787
+ExecStart=%h/.hermes/hermes-agent/.hermes/bin/hermes widget serve --host 127.0.0.1 --port 8787
+TimeoutStopSec=10s
 Restart=on-failure
 RestartSec=5s
 StandardOutput=journal
@@ -119,7 +120,10 @@ curl -sf http://127.0.0.1:8787/health
 
 ### Reaching Hermes from Devices
 
-- **LAN:** `http://<hermes-host-lan-ip>:8787` (works out of the box with `NSAllowsLocalNetworking`).
+Keep the server bound to `--host 127.0.0.1` (default) and expose it over HTTPS so plain HTTP port `8787` is never reachable from the public internet.
+
+#### Option A: Tailscale Serve / Funnel (recommended)
+
 - **Tailscale Serve (tailnet only):**
   ```bash
   tailscale serve --bg --https=18787 http://127.0.0.1:8787
@@ -130,6 +134,30 @@ curl -sf http://127.0.0.1:8787/health
   tailscale funnel --bg --https=10000 http://127.0.0.1:8787
   ```
   All `/v1/*` endpoints require a paired per-device bearer token (stored SHA-256 hashed in SQLite), and `/internal/notify` accepts loopback requests only.
+
+#### Option B: Fallback — No Tailscale (TLS Reverse Proxy or Cloudflare Tunnel)
+
+If you don't use Tailscale or a similar mesh VPN, keep `hermes widget serve` on `--host 127.0.0.1` and put HTTPS in front of it using **Caddy**, **nginx**, or **Cloudflare Tunnel**:
+
+```caddyfile
+# Caddyfile (automatic Let's Encrypt TLS)
+widget.example.com {
+    reverse_proxy 127.0.0.1:8787
+}
+```
+
+Pair devices with `https://widget.example.com`. This works over Wi-Fi, cellular, and APNs background wakes while keeping port `8787` loopback-only.
+
+#### Option C: Fallback — Home LAN only (no Tailscale, no proxy/domain)
+
+If you have no VPN, tunnel, or reverse proxy and only need access on your home Wi-Fi, bind `--host 0.0.0.0`, pair with `http://<hermes-host-lan-ip>:8787` (supported via `NSAllowsLocalNetworking`), and **never leave `8787/tcp` open to the public internet**:
+
+```bash
+sudo ufw allow from 192.168.0.0/16 to any port 8787 proto tcp
+sudo ufw deny 8787/tcp
+```
+
+> Do **not** bind solely to a non-loopback LAN/VPN IP unless you also reconfigure `HERMES_WIDGET_NOTIFY_URL`: `/internal/notify` posts to `http://127.0.0.1:8787/internal/notify` and rejects non-loopback callers, so binding only to a non-loopback interface breaks live SSE updates (APNs still works). Note that LAN-only HTTP will not refresh over cellular.
 
 ---
 

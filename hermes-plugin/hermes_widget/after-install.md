@@ -40,7 +40,10 @@ ln -sfn "$HERMES_HOME/plugins/hermes-widget/skills/hermes-widget" "$HERMES_HOME/
 
 ```bash
 hermes gateway restart
-hermes widget serve --host 0.0.0.0 --port 8787
+hermes widget serve --host 127.0.0.1 --port 8787
+# Expose via Tailscale Serve/Funnel (recommended) — never expose port 8787 publicly.
+# No Tailscale? Put Caddy/nginx/Cloudflare Tunnel in front of 127.0.0.1:8787,
+# or for home LAN only use --host 0.0.0.0 with a LAN firewall and pair http://<lan-ip>:8787.
 hermes widget pair --url "https://<your-host>:10000" --label "iphone"
 ```
 
