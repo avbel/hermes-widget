@@ -19,22 +19,16 @@ struct HermesWidgetEntryView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        Button(intent: RefreshWidgetIntent(widgetId: entry.widgetId)) {
             LiquidGlassWidgetView(
                 payload: entry.payload,
                 family: familyKey,
                 isStale: entry.isStale
             )
-
-            Button(intent: RefreshWidgetIntent(widgetId: entry.widgetId)) {
-                Image(systemName: "arrow.clockwise")
-                    .widgetAccentedRenderingMode(.accentedDesaturated)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(4)
-            }
-            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .containerBackground(.fill.tertiary, for: .widget)
     }
 }

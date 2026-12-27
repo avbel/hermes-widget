@@ -27,13 +27,16 @@ struct RefreshWidgetIntent: AppIntent {
         let result = try await client.fetchWidget(
             credentials: credentials,
             widgetId: widgetId,
-            etag: store.load(widgetId: widgetId)?.envelope.etag
+            etag: nil
         )
         switch result {
         case .updated(let envelope):
+            store.remove(widgetId: widgetId)
             _ = try? store.save(envelope)
         case .notModified:
-            break
+            if let existing = store.load(widgetId: widgetId) {
+                _ = try? store.save(existing.envelope, cachedAt: Date())
+            }
         case .notFound:
             store.remove(widgetId: widgetId)
         }
