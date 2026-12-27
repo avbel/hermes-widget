@@ -35,10 +35,11 @@ hermes plugins install file:///path/to/hermes-widget#hermes-plugin/hermes_widget
 ```bash
 hermes --run-module site  # find the active venv path
 uv pip install --python <HERMES_VENV_PYTHON> h2
-ln -sfn "$HERMES_HOME/plugins/hermes-widget/skills/hermes-widget" "$HERMES_HOME/skills/hermes-widget"
 hermes gateway restart
 hermes widget status
 ```
+
+Enabling the plugin automatically registers `hermes-widget:hermes-widget` and links the bundled skill into `$HERMES_HOME/skills/hermes-widget` (preserving any existing non-symlink directory).
 
 To update a subdirectory install later (since `.git` is not kept for subdirectory clones):
 

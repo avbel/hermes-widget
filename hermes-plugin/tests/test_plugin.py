@@ -266,3 +266,38 @@ def test_skill_frontmatter_and_json_recipes_are_valid() -> None:
         payload = json.loads(block)
         errors = validate_payload(payload)
         assert errors == [], f"Recipe #{idx + 1} invalid: {errors}"
+
+
+def test_register_auto_links_bundled_skill_and_preserves_user_dir(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    expected_dir = (
+        Path(__file__).resolve().parent.parent / "hermes_widget" / "skills" / "hermes-widget"
+    ).resolve()
+    link_path = tmp_path / "skills" / "hermes-widget"
+
+    ctx = FakePluginContext()
+    ctx.manifest = object()  # type: ignore[attr-defined]
+    hermes_widget.register(ctx)
+    assert link_path.is_symlink()
+    assert link_path.resolve() == expected_dir
+    assert (link_path / "SKILL.md").is_file()
+
+    # Stale symlink gets replaced with the bundled skill dir
+    stale_target = tmp_path / "stale-skill"
+    stale_target.mkdir()
+    link_path.unlink()
+    link_path.symlink_to(stale_target, target_is_directory=True)
+    hermes_widget.register(ctx)
+    assert link_path.is_symlink()
+    assert link_path.resolve() == expected_dir
+
+    # Existing real user directory is preserved untouched
+    link_path.unlink()
+    link_path.mkdir()
+    marker = link_path / "CUSTOM.md"
+    marker.write_text("user customized", encoding="utf-8")
+    hermes_widget.register(ctx)
+    assert not link_path.is_symlink()
+    assert marker.read_text(encoding="utf-8") == "user customized"
