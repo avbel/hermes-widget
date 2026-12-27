@@ -268,17 +268,14 @@ struct PairingView: View {
                     }
                 }
             }
-            .onAppear {
+            .task {
                 if serverURL.isEmpty,
                     let existing = controller.credentials?.baseURL.absoluteString
                 {
                     serverURL = existing
                 }
-                if serverCheckStatus == nil,
-                    controller.credentials != nil,
-                    controller.pluginStatus != .checking
-                {
-                    serverCheckStatus = controller.pluginStatus
+                if !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    await checkServer()
                 }
             }
             #if os(macOS)
@@ -456,6 +453,7 @@ struct PairingView: View {
 
     @discardableResult
     private func checkServer() async -> PluginCompatibilityStatus {
+        errorMessage = nil
         guard let url = URL(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)),
             let scheme = url.scheme?.lowercased(),
             scheme == "http" || scheme == "https"
@@ -472,6 +470,12 @@ struct PairingView: View {
         )
         serverCheckStatus = result
         isCheckingServer = false
+        if url == controller.credentials?.baseURL {
+            controller.pluginStatus = result
+            if result.isCompatible {
+                controller.lastError = nil
+            }
+        }
         return result
     }
 
