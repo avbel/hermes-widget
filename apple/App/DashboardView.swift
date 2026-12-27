@@ -84,10 +84,14 @@ struct DashboardView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(slot.title)
                                 .font(.headline)
-                            HStack {
-                                Text(slot.widgetId)
-                                Text("· r\(slot.revision)")
-                                Text("· \(slot.scope)")
+                            HStack(spacing: 4) {
+                                Text(slot.widgetId == slot.title ? "rev\(slot.revision)" : "\(slot.widgetId) · rev\(slot.revision)")
+                                if slot.scope == "override" {
+                                    Image(systemName: "pin.fill")
+                                        .imageScale(.small)
+                                        .help("Device override")
+                                        .accessibilityLabel("Device override")
+                                }
                             }
                             .font(.caption)
                             .foregroundStyle(.secondary)

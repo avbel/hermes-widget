@@ -10,7 +10,10 @@ struct WidgetSlotEntity: AppEntity, Sendable {
     var title: String
 
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(title)", subtitle: "\(id)")
+        DisplayRepresentation(
+            title: "\(title)",
+            subtitle: id == title ? nil : "\(id)"
+        )
     }
 
     init(id: String, title: String) {

@@ -54,7 +54,7 @@ struct PluginSetupGuideView: View {
             1. Run: hermes plugins install \(pluginInstallSubdir) --enable
             2. Ensure the `h2` package is installed in your active Hermes Python venv (check with `hermes --run-module site`).
             3. Restart the Hermes gateway and start `hermes widget serve --host 127.0.0.1 --port 8787`. Expose via Tailscale Serve/Funnel (or fallback: Caddy/nginx/Cloudflare Tunnel in front of 127.0.0.1:8787; home LAN only: --host 0.0.0.0 behind a LAN firewall, pairing http://<lan-ip>:8787). Never expose port 8787 publicly.
-            4. Run `hermes widget pair --url "https://<your-host>:10000" --label "iphone"` and show me the pairing URI or QR code.
+            4. Run `hermes widget pair --url "https://<hermes-host[:port]>" --label "iphone"` and show me the pairing URI or QR code.
             """
     }
 
@@ -76,7 +76,7 @@ struct PluginSetupGuideView: View {
             # Recommended: expose via Tailscale Serve/Funnel (never expose port 8787 publicly)
             # No Tailscale? Proxy HTTPS (Caddy/nginx/Cloudflare Tunnel) -> 127.0.0.1:8787,
             # or home LAN only: --host 0.0.0.0 + LAN firewall, pair http://<lan-ip>:8787.
-            hermes widget pair --url "https://<your-host>:10000" --label "iphone"
+            hermes widget pair --url "https://<hermes-host[:port]>" --label "iphone"
             """
     }
 

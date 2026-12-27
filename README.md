@@ -166,7 +166,7 @@ sudo ufw deny 8787/tcp
 Generate a single-use pairing URI (and terminal ASCII QR code if `qrcode` is installed):
 
 ```bash
-hermes widget pair --url "https://<host>:10000" --label "iphone" --ttl 3600
+hermes widget pair --url "https://<hermes-host[:port]>" --label "iphone" --ttl 3600
 ```
 
 - **iPhone / iPad:** Open **Hermes Widget** → **Scan QR with Camera** (or paste the `hermes-widget://pair?...` URI) → **Pair Device**.
