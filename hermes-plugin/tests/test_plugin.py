@@ -89,6 +89,10 @@ def test_tool_handlers_and_cli(tmp_path: Path, capsys: Any) -> None:
         )
         assert bad["ok"] is False
 
+        # Neither payload nor params returns error
+        empty = json.loads(handlers["widget_update"]({"widget_id": "daily-brief"}))
+        assert empty["ok"] is False
+
         ok = json.loads(
             handlers["widget_update"](
                 {
@@ -102,11 +106,44 @@ def test_tool_handlers_and_cli(tmp_path: Path, capsys: Any) -> None:
             )
         )
         assert ok["ok"] is True
+        assert ok["has_template"] is False
         assert ok["sse_notified"] is True
         assert notified_events[0]["event"] == "widget_updated"
 
+        # Templated create + params-only merge update
+        tpl_ok = json.loads(
+            handlers["widget_update"](
+                {
+                    "widget_id": "templated",
+                    "payload": {
+                        "schema_version": 1,
+                        "title": "{{ title }}",
+                        "body": {
+                            "type": "text",
+                            "text": "Count: {{ n }} ({{ 'high' if n > 5 else 'low' }})",
+                        },
+                    },
+                    "params": {"title": "Counter", "n": 2},
+                }
+            )
+        )
+        assert tpl_ok["ok"] is True
+        assert tpl_ok["has_template"] is True
+        assert tpl_ok["template_vars"] == ["n", "title"]
+
+        patch_ok = json.loads(
+            handlers["widget_update"]({"widget_id": "templated", "params": {"n": 9}})
+        )
+        assert patch_ok["ok"] is True
+        assert patch_ok["revision"] > tpl_ok["revision"]
+        assert store.get_widget("templated").payload["body"]["text"] == "Count: 9 (high)"
+
         listed = json.loads(handlers["widget_list"]({}))
-        assert listed["widgets"][0]["widget_id"] == "daily-brief"
+        by_id = {w["widget_id"]: w for w in listed["widgets"]}
+        assert "daily-brief" in by_id
+        assert by_id["templated"]["has_template"] is True
+        assert by_id["templated"]["params"] == {"title": "Counter", "n": 9}
+        assert by_id["templated"]["template_vars"] == ["n", "title"]
 
         cleared = json.loads(handlers["widget_clear"]({"widget_id": "daily-brief"}))
         assert cleared["ok"] is True

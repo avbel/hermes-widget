@@ -11,8 +11,14 @@ import urllib.parse
 from typing import Sequence
 
 from .apns import APNsClient, APNsConfig
+from .server import DEFAULT_GZIP_MIN_BYTES
 from .store import DEFAULT_DB_PATH, WidgetStore
 from .version import API_VERSION, PLUGIN_NAME, PLUGIN_VERSION
+
+
+def _default_gzip_min_bytes() -> int:
+    raw = os.environ.get("HERMES_WIDGET_GZIP_MIN_BYTES", "").strip()
+    return int(raw) if raw else DEFAULT_GZIP_MIN_BYTES
 
 
 def setup_subparser(parser: argparse.ArgumentParser) -> None:
@@ -27,6 +33,12 @@ def setup_subparser(parser: argparse.ArgumentParser) -> None:
         help="Bind address (keep 127.0.0.1 behind Tailscale Serve/Funnel or a TLS reverse proxy; only use 0.0.0.0 with a LAN firewall).",
     )
     serve.add_argument("--port", type=int, default=8787, help="Port to bind.")
+    serve.add_argument(
+        "--gzip-min-bytes",
+        type=int,
+        default=_default_gzip_min_bytes(),
+        help="Compress widget JSON responses >= N bytes with gzip when client sends Accept-Encoding: gzip (0 disables; default: 2048).",
+    )
 
     pair = sub.add_parser("pair", help="Create a one-time pairing token for an Apple device.")
     pair.add_argument(
@@ -74,7 +86,12 @@ def dispatch_parsed(args: argparse.Namespace, *, store: WidgetStore | None = Non
             apns_cfg = APNsConfig.from_env()
             apns_client = APNsClient(apns_cfg) if apns_cfg else None
             internal_token = os.environ.get("HERMES_WIDGET_INTERNAL_TOKEN")
-            app = create_app(st, apns_client=apns_client, internal_token=internal_token)
+            app = create_app(
+                st,
+                apns_client=apns_client,
+                internal_token=internal_token,
+                gzip_min_bytes=args.gzip_min_bytes,
+            )
             uvicorn.run(app, host=args.host, port=args.port, timeout_graceful_shutdown=5)
             return 0
 

@@ -232,10 +232,12 @@ Expected output:
 
 | Tool | Purpose |
 | --- | --- |
-| `widget_update(widget_id, payload, device_id=None)` | Updates a `shared` slot across all devices, or sets a per-device `override` when `device_id` is passed. Triggers SSE + APNs push. |
-| `widget_list()` | Lists existing slots, titles, revisions, and override counts. |
+| `widget_update(widget_id, payload=None, params=None, device_id=None)` | Updates a `shared` slot across all devices, or sets a per-device `override` when `device_id` is passed. Pass `payload` + `params` to store a Jinja2 `{{ ... }}` data-field template, then pass `params` only to merge updated values without resending the full layout. Triggers SSE + APNs push. |
+| `widget_list()` | Lists existing slots, titles, revisions, override counts, and template metadata (`has_template`, `template_vars`, `params`). |
 | `widget_list_devices()` | Lists paired devices, OS versions, `push_mode`, `has_push_token`, and active slots. |
 | `widget_clear(widget_id, device_id=None)` | Deletes a slot (and overrides) everywhere, or clears only one device's override. |
+
+> Widget JSON API responses (`GET /v1/widgets` and `GET /v1/widgets/{widget_id}`) are automatically `gzip`-compressed when `>= 2 KB` (2,048 bytes) and the client sends `Accept-Encoding: gzip` (`URLSession` handles this transparently; `/v1/events` SSE is never compressed). Configure with `--gzip-min-bytes` or `HERMES_WIDGET_GZIP_MIN_BYTES` (`0` disables).
 
 ## Development Checks
 

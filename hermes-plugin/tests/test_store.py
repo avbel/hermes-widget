@@ -127,3 +127,126 @@ def test_revision_monotonic_across_clear_and_recreate(tmp_path: Path) -> None:
         assert r2.revision > r1.revision
     finally:
         store.close()
+
+
+def test_templated_slot_merge_override_clone_and_static_clear(tmp_path: Path) -> None:
+    store = WidgetStore(tmp_path / "state.db")
+    try:
+        tok, _ = store.create_pairing_token()
+        dev = store.pair_device(
+            pairing_token=tok,
+            device_name="iPhone",
+            platform="ios",
+            os_version="26.0",
+        ).device
+
+        tpl = {
+            "schema_version": 1,
+            "title": "{{ title }}",
+            "accent_color": "{{ 'positive' if ok else 'danger' }}",
+            "body": {
+                "type": "metric",
+                "label": "CPU",
+                "value": "{{ cpu | round(1) }}%",
+                "color": "{{ 'positive' if ok else 'danger' }}",
+            },
+        }
+        rec1 = store.upsert_widget(
+            "sys-health", tpl, params={"title": "NAS", "cpu": 25.0, "ok": True}
+        )
+        assert rec1.has_template is True
+        assert rec1.template_vars == ("cpu", "ok", "title")
+        assert rec1.payload["body"]["value"] == "25.0%"
+        assert rec1.payload["accent_color"] == "positive"
+
+        # Partial params-only update merges into stored params
+        rec2 = store.upsert_widget("sys-health", params={"cpu": 82.4, "ok": False})
+        assert rec2.revision > rec1.revision
+        assert rec2.etag != rec1.etag
+        assert rec2.payload["title"] == "NAS"
+        assert rec2.payload["body"]["value"] == "82.4%"
+        assert rec2.payload["accent_color"] == "danger"
+        assert rec2.params == {"title": "NAS", "cpu": 82.4, "ok": False}
+
+        # list_widgets exposes metadata for LLM (device_id=None), omits it for devices
+        admin_list = store.list_widgets()
+        assert admin_list[0]["has_template"] is True
+        assert admin_list[0]["template_vars"] == ["cpu", "ok", "title"]
+        assert admin_list[0]["params"] == {"title": "NAS", "cpu": 82.4, "ok": False}
+
+        dev_list = store.list_widgets(device_id=dev.device_id)
+        assert "has_template" not in dev_list[0]
+        assert "template_vars" not in dev_list[0]
+        assert "params" not in dev_list[0]
+
+        # Per-device params-only override clones shared template without mutating shared slot
+        ov = store.upsert_widget("sys-health", params={"title": "Mac", "cpu": 12.0, "ok": True}, device_id=dev.device_id)
+        assert ov.scope == "override"
+        assert ov.has_template is True
+        assert ov.payload["title"] == "Mac"
+        assert store.get_widget("sys-health").payload["title"] == "NAS"
+        assert store.get_widget("sys-health", device_id=dev.device_id).payload["title"] == "Mac"
+
+        # Sending a new payload + params replaces stored params
+        tpl2 = {
+            "schema_version": 1,
+            "body": {"type": "text", "text": "Host: {{ host }}"},
+        }
+        rec3 = store.upsert_widget("sys-health", tpl2, params={"host": "alpha"})
+        assert rec3.params == {"host": "alpha"}
+        assert rec3.template_vars == ("host",)
+
+        # Sending static payload (no params) clears template metadata
+        rec4 = store.upsert_widget("sys-health", _sample_payload("Static now"))
+        assert rec4.has_template is False
+        assert rec4.template_vars == ()
+        assert rec4.params is None
+
+        # params-only on static or nonexistent slot fails cleanly
+        with pytest.raises(WidgetStoreError, match="no template"):
+            store.upsert_widget("sys-health", params={"host": "beta"})
+        with pytest.raises(WidgetStoreError, match="does not exist"):
+            store.upsert_widget("missing-slot", params={"x": 1})
+    finally:
+        store.close()
+
+
+def test_migrates_legacy_db_without_template_columns(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(
+        """
+        CREATE TABLE widget_slots (
+            widget_id TEXT PRIMARY KEY,
+            revision INTEGER NOT NULL,
+            etag TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        CREATE TABLE widget_overrides (
+            widget_id TEXT NOT NULL,
+            device_id TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            etag TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            updated_at REAL NOT NULL,
+            PRIMARY KEY (widget_id, device_id)
+        );
+        INSERT INTO widget_slots (widget_id, revision, etag, payload_json, updated_at)
+        VALUES ('old-slot', 3, '"3-old"', '{"body":{"text":"Old","type":"text"},"schema_version":1,"title":"Old"}', 100.0);
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    store = WidgetStore(db_path)
+    try:
+        rec = store.get_widget("old-slot")
+        assert rec is not None
+        assert rec.payload["title"] == "Old"
+        assert rec.has_template is False
+        assert rec.params is None
+    finally:
+        store.close()

@@ -223,7 +223,41 @@ Mark background tracks `"accented": false` and focal arcs/values `"accented": tr
 }
 ```
 
-## 5. Best Practices & Anti-Patterns
+## 5. Templated Widgets & Partial Updates
+
+When a slot updates frequently (metrics, statuses, counts), define the layout **once** using sandboxed Jinja2 `{{ ... }}` expressions in **data fields** (`text`, `label`, `value`, `delta`, colors, SF Symbols, `progress`/`chart`/`canvas` numbers, `chart.points`, `accented`) and pass `params` as native JSON types (`bool`, `int`/`float`, `str`, `list`). On subsequent updates, pass **only** `widget_id` and `params` — the server shallow-merges into stored params, re-renders, validates, bumps `revision`/`ETag`, and pushes without resending the whole layout:
+
+```python
+# 1. Create template + initial params
+widget_update(
+    widget_id="server-health",
+    payload={
+        "schema_version": 1,
+        "title": "NAS",
+        "accent_color": "{{ 'danger' if cpu > 80 else ('warning' if cpu > 60 else 'positive') }}",
+        "body": {
+            "type": "metric",
+            "label": "CPU Load",
+            "value": "{{ cpu | round(1) }}%",
+            "delta": "{{ delta | default(None) }}",
+            "symbol": "{{ 'checkmark.circle.fill' if ok else 'exclamationmark.triangle.fill' }}",
+            "color": "{{ 'positive' if ok else 'danger' }}",
+            "accented": True,
+        },
+    },
+    params={"cpu": 34.2, "ok": True, "delta": "-4%"},
+)
+
+# 2. Later: update only changed values (no payload needed)
+widget_update(widget_id="server-health", params={"cpu": 87.5, "ok": False})
+```
+
+- **Data only, never markup:** statements (`{% ... %}`), comments (`{# ... #}`), function/method calls, and structural keys (`type`, `op`, `children`, `families`, `overflow`, `alignment`) are rejected.
+- **Typed single expressions:** numeric/boolean/array fields must be a single `{{ expr }}` with no surrounding text; optional single-expression fields evaluating to `null` are omitted cleanly.
+- **Strict missing keys:** undefined placeholders fail loudly unless guarded with `| default(...)`. Call `widget_list()` to inspect a slot's `has_template`, `template_vars`, and current `params`.
+- **Shared → override:** calling `widget_update(widget_id, params=..., device_id=...)` clones the shared template and base params into a device-specific override without changing the shared slot.
+
+## 6. Best Practices & Anti-Patterns
 
 - **Liquid Glass tinting:** Set `"accented": true` selectively on focal metrics, badges, primary chart lines, and foreground canvas arcs. Leave tracks, dividers, and secondary labels unaccented so tinted/clear Home Screens stay legible.
 - **Use semantic colors:** Prefer `primary`, `secondary`, `tertiary`, `accent`, `positive`, `warning`, `danger` (or named hues like `cyan`, `mint`, `teal`, `orange`) instead of hardcoded `#ffffff` / `#000000`, which break in light/dark mode.

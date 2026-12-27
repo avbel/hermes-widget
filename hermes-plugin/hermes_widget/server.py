@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hmac
 import json
 import time
@@ -17,6 +18,7 @@ from .store import DeviceRecord, WidgetStore, WidgetStoreError
 from .version import API_VERSION, PLUGIN_NAME, PLUGIN_VERSION
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+DEFAULT_GZIP_MIN_BYTES = 2 * 1024
 
 
 class PairDeviceRequest(BaseModel):
@@ -99,18 +101,64 @@ def format_sse(event_name: str, data: dict[str, Any]) -> str:
     return f"event: {event_name}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
 
 
+def _accepts_gzip(accept_encoding: str | None) -> bool:
+    if not accept_encoding:
+        return False
+    for part in accept_encoding.split(","):
+        segments = [seg.strip() for seg in part.split(";")]
+        if not segments or segments[0].lower() != "gzip":
+            continue
+        quality = 1.0
+        for param in segments[1:]:
+            if "=" in param:
+                key, value = param.split("=", 1)
+                if key.strip().lower() == "q":
+                    try:
+                        quality = float(value.strip())
+                    except ValueError:
+                        quality = 0.0
+        if quality > 0:
+            return True
+    return False
+
+
+def _json_response(
+    data: Any,
+    *,
+    accept_encoding: str | None,
+    headers: dict[str, str] | None = None,
+    gzip_min_bytes: int = DEFAULT_GZIP_MIN_BYTES,
+) -> Response:
+    raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    resp_headers = dict(headers or {})
+    if gzip_min_bytes > 0:
+        resp_headers["Vary"] = "Accept-Encoding"
+        if len(raw) >= gzip_min_bytes and _accepts_gzip(accept_encoding):
+            compressed = gzip.compress(raw, compresslevel=6)
+            if len(compressed) < len(raw):
+                resp_headers["Content-Encoding"] = "gzip"
+                return Response(
+                    content=compressed,
+                    media_type="application/json",
+                    headers=resp_headers,
+                )
+    return Response(content=raw, media_type="application/json", headers=resp_headers)
+
+
 def create_app(
     store: WidgetStore,
     *,
     apns_client: APNsClient | None = None,
     internal_token: str | None = None,
     sse_keepalive_seconds: float = 25.0,
+    gzip_min_bytes: int = DEFAULT_GZIP_MIN_BYTES,
 ) -> FastAPI:
     app = FastAPI(title="Hermes Widget API", version=PLUGIN_VERSION)
     hub = SSEHub()
     app.state.store = store
     app.state.hub = hub
     app.state.apns_client = apns_client
+    app.state.gzip_min_bytes = gzip_min_bytes
 
     async def require_device(
         authorization: str | None = Header(default=None),
@@ -188,16 +236,23 @@ def create_app(
         return {"device": updated.to_public_dict()}
 
     @app.get("/v1/widgets")
-    async def list_widgets(device: DeviceRecord = Depends(require_device)) -> dict[str, Any]:
-        return {"widgets": store.list_widgets(device_id=device.device_id)}
+    async def list_widgets(
+        accept_encoding: str | None = Header(default=None),
+        device: DeviceRecord = Depends(require_device),
+    ) -> Response:
+        return _json_response(
+            {"widgets": store.list_widgets(device_id=device.device_id)},
+            accept_encoding=accept_encoding,
+            gzip_min_bytes=gzip_min_bytes,
+        )
 
     @app.get("/v1/widgets/{widget_id}")
     async def get_widget(
         widget_id: str,
-        response: Response,
         if_none_match: str | None = Header(default=None),
+        accept_encoding: str | None = Header(default=None),
         device: DeviceRecord = Depends(require_device),
-    ) -> Any:
+    ) -> Response:
         record = store.get_widget(widget_id, device_id=device.device_id)
         if record is None:
             raise HTTPException(
@@ -206,9 +261,12 @@ def create_app(
             )
         if if_none_match and if_none_match.strip() == record.etag:
             return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": record.etag})
-        response.headers["ETag"] = record.etag
-        response.headers["Cache-Control"] = "no-store"
-        return record.to_envelope()
+        return _json_response(
+            record.to_envelope(),
+            accept_encoding=accept_encoding,
+            headers={"ETag": record.etag, "Cache-Control": "no-store"},
+            gzip_min_bytes=gzip_min_bytes,
+        )
 
     @app.get("/v1/events")
     async def event_stream(

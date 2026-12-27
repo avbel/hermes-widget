@@ -115,3 +115,122 @@ def test_server_pair_auth_etag_override_and_notify(tmp_path: Path) -> None:
             app.state.hub.unsubscribe(sub)
     finally:
         store.close()
+
+
+def _large_payload() -> dict:
+    return {
+        "schema_version": 1,
+        "title": "Large Widget",
+        "body": {
+            "type": "vstack",
+            "children": [
+                {"type": "text", "text": f"Row {i}: repeated status telemetry payload data."}
+                for i in range(80)
+            ][:40],
+        },
+        "families": {
+            "large": {
+                "type": "vstack",
+                "children": [
+                    {"type": "text", "text": f"Large row {i}: repeated status telemetry payload data."}
+                    for i in range(40)
+                ],
+            }
+        },
+    }
+
+
+def test_optional_gzip_threshold_headers_and_304(tmp_path: Path) -> None:
+    import gzip as gzip_mod
+
+    store = WidgetStore(tmp_path / "state.db")
+    app = create_app(store)
+    try:
+        with TestClient(app) as client:
+            pair_tok, _ = store.create_pairing_token()
+            pair_resp = client.post(
+                "/v1/devices/pair",
+                json={"pairing_token": pair_tok, "device_name": "iPhone", "platform": "ios"},
+            )
+            headers = {"Authorization": f"Bearer {pair_resp.json()['bearer_token']}"}
+
+            # Small payload (< 2 KB) is NOT compressed
+            store.upsert_widget("small", _payload("Tiny"))
+            small_resp = client.get(
+                "/v1/widgets/small", headers={**headers, "Accept-Encoding": "gzip"}
+            )
+            assert small_resp.status_code == 200
+            assert small_resp.headers.get("content-encoding") is None
+            assert small_resp.headers.get("vary") == "Accept-Encoding"
+
+            # Large payload (>= 2 KB) IS compressed when client accepts gzip
+            large_rec = store.upsert_widget("large", _large_payload())
+            assert len(json.dumps(large_rec.to_envelope()).encode("utf-8")) > 2048
+
+            with client.stream(
+                "GET",
+                "/v1/widgets/large",
+                headers={**headers, "Accept-Encoding": "gzip"},
+            ) as large_resp:
+                assert large_resp.status_code == 200
+                assert large_resp.headers.get("content-encoding") == "gzip"
+                assert large_resp.headers.get("vary") == "Accept-Encoding"
+                assert large_resp.headers["etag"] == large_rec.etag
+                raw_wire = b"".join(large_resp.iter_raw())
+                uncompressed = gzip_mod.decompress(raw_wire)
+                assert len(raw_wire) < len(uncompressed)
+                assert json.loads(uncompressed)["payload"]["title"] == "Large Widget"
+
+            # identity or gzip;q=0 does NOT compress
+            for enc in ("identity", "gzip;q=0", "gzip; q=0.0"):
+                plain = client.get(
+                    "/v1/widgets/large", headers={**headers, "Accept-Encoding": enc}
+                )
+                assert plain.status_code == 200
+                assert plain.headers.get("content-encoding") is None
+
+            # ETag 304 still returns empty body with no Content-Encoding
+            r304 = client.get(
+                "/v1/widgets/large",
+                headers={**headers, "If-None-Match": large_rec.etag, "Accept-Encoding": "gzip"},
+            )
+            assert r304.status_code == 304
+            assert r304.content == b""
+            assert r304.headers.get("content-encoding") is None
+    finally:
+        store.close()
+
+
+def test_gzip_disabled_when_min_bytes_zero_and_sse_never_compressed(tmp_path: Path) -> None:
+    store = WidgetStore(tmp_path / "state.db")
+    app = create_app(store, gzip_min_bytes=0)
+    try:
+        with TestClient(app) as client:
+            pair_tok, _ = store.create_pairing_token()
+            pair_resp = client.post(
+                "/v1/devices/pair",
+                json={"pairing_token": pair_tok, "device_name": "Mac", "platform": "macos"},
+            )
+            headers = {"Authorization": f"Bearer {pair_resp.json()['bearer_token']}"}
+            store.upsert_widget("large", _large_payload())
+
+            resp = client.get(
+                "/v1/widgets/large", headers={**headers, "Accept-Encoding": "gzip"}
+            )
+            assert resp.status_code == 200
+            assert resp.headers.get("content-encoding") is None
+            assert resp.headers.get("vary") is None
+
+            # /v1/events SSE must never be gzip-compressed
+            with client.stream(
+                "GET",
+                "/v1/events",
+                headers={**headers, "Accept-Encoding": "gzip"},
+            ) as sse_resp:
+                assert sse_resp.status_code == 200
+                assert sse_resp.headers["content-type"].startswith("text/event-stream")
+                assert sse_resp.headers.get("content-encoding") is None
+                first_line = next(sse_resp.iter_lines())
+                assert first_line == "event: connected"
+    finally:
+        store.close()

@@ -108,11 +108,14 @@ class WidgetDispatcher:
     async def publish_update(
         self,
         widget_id: str,
-        payload: dict[str, Any],
+        payload: dict[str, Any] | None = None,
         *,
+        params: dict[str, Any] | None = None,
         device_id: str | None = None,
     ) -> tuple[WidgetRecord, list[APNsResult], bool]:
-        record = self.store.upsert_widget(widget_id, payload, device_id=device_id)
+        record = self.store.upsert_widget(
+            widget_id, payload, params=params, device_id=device_id
+        )
         event = {
             "event": "widget_updated",
             "widget_id": record.widget_id,
