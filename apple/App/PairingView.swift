@@ -26,6 +26,7 @@ struct PairingView: View {
     #endif
     @State private var isSubmitting = false
     @State private var isCheckingServer = false
+    @State private var activeCheckID = UUID()
     @State private var serverCheckStatus: PluginCompatibilityStatus?
     @State private var isShowingSetupGuide = false
     @State private var isConfirmingDisconnect = false
@@ -313,6 +314,7 @@ struct PairingView: View {
         serverURL = parsed.url
         pairingToken = parsed.token
         errorMessage = nil
+        Task { await checkServer() }
     }
 
     #if os(macOS)
@@ -353,6 +355,7 @@ struct PairingView: View {
         serverURL = parsed.url
         pairingToken = parsed.token
         errorMessage = nil
+        Task { await checkServer() }
     }
 
     private var activeErrorBanner: (icon: String, color: Color, title: String, message: String, showSetupGuide: Bool)? {
@@ -453,6 +456,8 @@ struct PairingView: View {
 
     @discardableResult
     private func checkServer() async -> PluginCompatibilityStatus {
+        let checkID = UUID()
+        activeCheckID = checkID
         errorMessage = nil
         guard let url = URL(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)),
             let scheme = url.scheme?.lowercased(),
@@ -460,6 +465,7 @@ struct PairingView: View {
         else {
             let invalid = PluginCompatibilityStatus.unreachable(detail: "Enter a valid http:// or https:// server URL.")
             serverCheckStatus = invalid
+            isCheckingServer = false
             return invalid
         }
         isCheckingServer = true
@@ -468,6 +474,7 @@ struct PairingView: View {
             baseURL: url,
             minimumVersion: AppConfig.minimumPluginVersion
         )
+        guard activeCheckID == checkID else { return result }
         serverCheckStatus = result
         isCheckingServer = false
         if url == controller.credentials?.baseURL {
