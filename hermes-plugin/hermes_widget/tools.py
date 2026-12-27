@@ -40,7 +40,10 @@ WIDGET_UPDATE_SCHEMA: dict[str, Any] = {
         "or set a device-specific override when device_id is provided. "
         "Triggers immediate APNs widget push (OS 26+), silent background push (iOS 18), "
         "and live SSE reload (macOS). Load skill_view('hermes-widget:hermes-widget') for layout recipes, "
-        "sizing, overflow control, and Liquid Glass best practices. " + _DSL_GUIDE
+        "sizing, overflow control, and Liquid Glass best practices. "
+        "Prefer creating recurring widgets as templates (payload with {{ ... }} in data fields + params), "
+        "and update existing templated slots by passing params only (check widget_list() for template_vars/params) "
+        "instead of resending payload. " + _DSL_GUIDE
     ),
     "parameters": {
         "type": "object",

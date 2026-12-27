@@ -1,6 +1,6 @@
 ---
 name: hermes-widget
-description: "Design and push rich Liquid Glass widgets to paired iOS, iPadOS, and macOS devices with widget_update, choosing family-sized layouts, overflow mode, charts, and 2-pass canvas graphics."
+description: "Design and push rich Liquid Glass widgets to paired iOS, iPadOS, and macOS devices with widget_update, preferring Jinja2 template params for lightweight partial updates, family-sized layouts, overflow mode, charts, and 2-pass canvas graphics."
 version: 0.2.0
 author: hermes-widget
 metadata:
@@ -15,10 +15,11 @@ Use this skill whenever creating, updating, or clearing widgets with `widget_upd
 ## 1. Workflow
 
 1. Call `widget_list_devices()` when unsure which devices are paired, what `platform`/`push_mode` they support, or which `active_slots` are placed on a Home Screen / Desktop.
-2. Call `widget_list()` to reuse existing `widget_id` slots instead of spawning duplicates.
-3. Call `widget_update(widget_id, payload, device_id=None)`:
-   - Omit `device_id` to update the **shared** slot across all paired devices.
-   - Pass `device_id` to set a per-device **override** for one specific device.
+2. Call `widget_list()` to reuse existing `widget_id` slots instead of spawning duplicates, and check each slot's `has_template`, `template_vars`, and current `params`.
+3. Call `widget_update(widget_id, payload=None, params=None, device_id=None)`:
+   - **Prefer templates by default** whenever creating a widget whose data may change over time (dashboards, metrics, statuses, counters, schedules, cron-updated cards): put Jinja2 `{{ ... }}` placeholders in data fields and pass initial values in `params`.
+   - **For subsequent updates to an existing templated slot:** pass **only** `widget_id` and changed `params` (omit `payload`) instead of resending the full layout JSON. Only pass `payload` again when changing the visual layout.
+   - Omit `device_id` to update the **shared** slot across all paired devices, or pass `device_id` to set a per-device **override** (passing `params` only with `device_id` clones the shared template for that device).
 4. Call `widget_clear(widget_id, device_id=None)` to remove a slot (or only one device's override).
 
 ## 2. Family Size Budgets
@@ -239,7 +240,7 @@ widget_update(
             "type": "metric",
             "label": "CPU Load",
             "value": "{{ cpu | round(1) }}%",
-            "delta": "{{ delta | default(None) }}",
+            "delta": "{{ delta | default(none) }}",
             "symbol": "{{ 'checkmark.circle.fill' if ok else 'exclamationmark.triangle.fill' }}",
             "color": "{{ 'positive' if ok else 'danger' }}",
             "accented": True,
@@ -257,7 +258,11 @@ widget_update(widget_id="server-health", params={"cpu": 87.5, "ok": False})
 - **Strict missing keys:** undefined placeholders fail loudly unless guarded with `| default(...)`. Call `widget_list()` to inspect a slot's `has_template`, `template_vars`, and current `params`.
 - **Shared → override:** calling `widget_update(widget_id, params=..., device_id=...)` clones the shared template and base params into a device-specific override without changing the shared slot.
 
+> **Tip:** Parameterize dynamic text, colors (`{{ 'positive' if ok else 'danger' }}`), SF Symbols, progress/chart values, and canvas angles up front when creating a widget so future updates stay tiny.
+
 ## 6. Best Practices & Anti-Patterns
+
+- **Always prefer `params` over resending full payloads:** Design recurring widgets with `{{ ... }}` data placeholders + `params` on creation, and send `widget_update(widget_id, params={...})` with only changed fields on updates.
 
 - **Liquid Glass tinting:** Set `"accented": true` selectively on focal metrics, badges, primary chart lines, and foreground canvas arcs. Leave tracks, dividers, and secondary labels unaccented so tinted/clear Home Screens stay legible.
 - **Use semantic colors:** Prefer `primary`, `secondary`, `tertiary`, `accent`, `positive`, `warning`, `danger` (or named hues like `cyan`, `mint`, `teal`, `orange`) instead of hardcoded `#ffffff` / `#000000`, which break in light/dark mode.
