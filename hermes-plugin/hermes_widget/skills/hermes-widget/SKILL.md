@@ -1,16 +1,16 @@
 ---
 name: hermes-widget
-description: "Design and push rich Liquid Glass widgets to paired iOS, iPadOS, and macOS devices with widget_update, preferring Jinja2 template params for lightweight partial updates, family-sized layouts, overflow mode, charts, and 2-pass canvas graphics."
+description: "Design and push rich Liquid Glass widgets to paired iOS, iPadOS, and macOS devices with widget_update (preferring Jinja2 template params for lightweight partial updates, family-sized layouts, overflow mode, charts, and 2-pass canvas graphics), and pair new Apple devices via QR code or pairing URI."
 version: 0.2.0
 author: hermes-widget
 metadata:
   hermes:
-    tags: [widgets, ios, macos, liquid-glass, dashboard]
+    tags: [widgets, ios, macos, liquid-glass, dashboard, pairing]
 ---
 
 # Hermes Widget Design Guide
 
-Use this skill whenever creating, updating, or clearing widgets with `widget_update`, `widget_list`, `widget_list_devices`, or `widget_clear`.
+Use this skill whenever creating, updating, or clearing widgets with `widget_update`, `widget_list`, `widget_list_devices`, or `widget_clear`, or when pairing a new Apple device.
 
 ## 1. Workflow
 
@@ -21,6 +21,7 @@ Use this skill whenever creating, updating, or clearing widgets with `widget_upd
    - **For subsequent updates to an existing templated slot:** pass **only** `widget_id` and changed `params` (omit `payload`) instead of resending the full layout JSON. Only pass `payload` again when changing the visual layout.
    - Omit `device_id` to update the **shared** slot across all paired devices, or pass `device_id` to set a per-device **override** (passing `params` only with `device_id` clones the shared template for that device).
 4. Call `widget_clear(widget_id, device_id=None)` to remove a slot (or only one device's override).
+5. To pair a new iPhone, iPad, or Mac, follow **Section 6 (Pairing a New Device)** — **always ask the user for a device label first**.
 
 ## 2. Family Size Budgets
 
@@ -260,7 +261,21 @@ widget_update(widget_id="server-health", params={"cpu": 87.5, "ok": False})
 
 > **Tip:** Parameterize dynamic text, colors (`{{ 'positive' if ok else 'danger' }}`), SF Symbols, progress/chart values, and canvas angles up front when creating a widget so future updates stay tiny.
 
-## 6. Best Practices & Anti-Patterns
+## 6. Pairing a New Device
+
+Whenever the user asks to pair, link, connect, or add a new iPhone, iPad, or Mac:
+
+1. **Always ask for a device label first:** If the user did not explicitly supply a label (e.g., `"iPhone"`, `"Work MacBook"`, `"Kitchen iPad"`), ask them what label to use **before** running `hermes widget pair`. Never invent a label or pass an empty `--label`.
+2. **Determine the reachable server URL (`--url`):** Check `HERMES_WIDGET_PUBLIC_URL`, `tailscale funnel status` / `tailscale serve status` (for the HTTPS route forwarding to `127.0.0.1:8787`), or the configured reverse-proxy / LAN URL. Never use `http://127.0.0.1:8787` for an iPhone or iPad; ask the user if the reachable URL is unclear.
+3. **Generate a single-use pairing token:**
+   ```bash
+   hermes widget pair --url "<REACHABLE_URL>" --label "<USER_LABEL>" --ttl 600 --json
+   ```
+   Tokens are single-use — generate a separate token for each device. Increase `--ttl` (up to `86400` seconds) if the user will pair later.
+4. **Deliver the pairing URI and QR code:** Share the returned `uri` (`hermes-widget://pair?url=...&token=...`) and its expiration. In image-capable chats (e.g., Telegram, Discord, Slack), generate and send a PNG QR code for `uri` if `qrcode`/Pillow or `qrencode` is available; otherwise share the URI (or terminal ASCII QR). Tell the user to scan with the Camera (iOS), import from Photo (macOS), or paste the URI in **Hermes Widget → Connection** (the app parses and checks the server automatically), then tap **Pair Device**.
+5. **Confirm pairing:** After the user pairs, call `widget_list_devices()` to verify the new device appears and report its `push_mode` and `has_push_token` status.
+
+## 7. Best Practices & Anti-Patterns
 
 - **Always prefer `params` over resending full payloads:** Design recurring widgets with `{{ ... }}` data placeholders + `params` on creation, and send `widget_update(widget_id, params={...})` with only changed fields on updates.
 
