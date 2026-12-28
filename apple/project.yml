@@ -38,6 +38,8 @@ targets:
         CFBundleDisplayName: Hermes Widget
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.utilities
         CFBundleURLTypes:
           - CFBundleURLName: com.belchikov.aiwidget.pair
             CFBundleURLSchemes:
