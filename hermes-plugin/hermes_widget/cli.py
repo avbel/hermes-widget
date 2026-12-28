@@ -148,6 +148,8 @@ def dispatch_parsed(args: argparse.Namespace, *, store: WidgetStore | None = Non
                 return 1
             client = APNsClient(apns_cfg)
             result = asyncio.run(client.send_update(device, widget_id=args.widget_id))
+            if result.ok and result.environment != device.apns_environment:
+                st.set_apns_environment(device.device_id, result.environment)
             if result.should_delete_token and result.token:
                 st.clear_apns_token(result.token)
             print(json.dumps(result.__dict__, indent=2))

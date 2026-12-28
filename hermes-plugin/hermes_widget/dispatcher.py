@@ -100,6 +100,8 @@ class WidgetDispatcher:
                     result.status_code,
                     result.reason,
                 )
+            if result.ok and result.environment != dev.apns_environment:
+                self.store.set_apns_environment(dev.device_id, result.environment)
             if result.should_delete_token and result.token:
                 self.store.clear_apns_token(result.token)
             outcomes.append(result)

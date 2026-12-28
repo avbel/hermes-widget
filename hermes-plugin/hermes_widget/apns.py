@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -157,6 +157,27 @@ class APNsClient:
         return url, headers, body
 
     async def send_update(
+        self,
+        device: DeviceRecord,
+        *,
+        widget_id: str,
+        revision: int | None = None,
+    ) -> APNsResult:
+        """Push to the device; ``result.environment`` is the APNs environment that answered.
+
+        The app reports its environment from the build type, which does not always match the token
+        WidgetKit issued, so a BadDeviceToken is retried against the other environment.
+        """
+        result = await self._send(device, widget_id=widget_id, revision=revision)
+        if result.reason != "BadDeviceToken":
+            return result
+        other = "sandbox" if device.apns_environment == "production" else "production"
+        retried = await self._send(
+            replace(device, apns_environment=other), widget_id=widget_id, revision=revision
+        )
+        return result if retried.should_delete_token else retried
+
+    async def _send(
         self,
         device: DeviceRecord,
         *,

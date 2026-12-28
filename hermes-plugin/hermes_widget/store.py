@@ -430,6 +430,16 @@ class WidgetStore:
             raise WidgetStoreError(f"Unknown device_id: {device_id}")
         return self._row_to_device(row)
 
+    def set_apns_environment(self, device_id: str, apns_environment: str) -> None:
+        if apns_environment not in VALID_APNS_ENVS:
+            raise WidgetStoreError(f"Invalid apns_environment: {apns_environment!r}")
+        with self._lock:
+            self._conn.execute(
+                "UPDATE devices SET apns_environment = ? WHERE device_id = ?",
+                (apns_environment, device_id),
+            )
+            self._conn.commit()
+
     def clear_apns_token(self, apns_token: str) -> int:
         if not apns_token:
             return 0

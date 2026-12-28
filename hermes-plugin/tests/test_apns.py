@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import httpx
 import jwt
@@ -8,7 +9,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from hermes_widget.apns import APNS_PRODUCTION_HOST, APNS_SANDBOX_HOST, APNsClient, APNsConfig
-from hermes_widget.store import DeviceRecord
+from hermes_widget.dispatcher import WidgetDispatcher
+from hermes_widget.store import DeviceRecord, WidgetStore
 
 
 def _test_ec_key_pem() -> tuple[str, str]:
@@ -125,3 +127,74 @@ def test_apns_config_from_env_file_fallback(tmp_path: object, monkeypatch: objec
     cfg2 = APNsConfig.from_env(env_file=env_file)
     assert cfg2 is not None
     assert cfg2.bundle_id == "com.override.widget"
+
+
+async def _dispatch(tmp_path: Path, responses: dict[str, httpx.Response]) -> tuple[list[str], DeviceRecord]:
+    """Push to a device registered as production; responses are keyed by APNs host."""
+    priv, _ = _test_ec_key_pem()
+    hosts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        host = f"https://{request.url.host}"
+        hosts.append(host)
+        return responses[host]
+
+    cfg = APNsConfig(team_id="TEAM123456", key_id="KEY1234567", bundle_id="com.hermes.widget", private_key_pem=priv)
+    store = WidgetStore(tmp_path / "state.db")
+    try:
+        token, _ = store.create_pairing_token()
+        device = store.pair_device(
+            pairing_token=token,
+            device_name="iPhone",
+            platform="ios",
+            apns_environment="production",
+            push_mode="widget",
+            apns_token="tok",
+        ).device
+        dispatcher = WidgetDispatcher(
+            store, apns_client=APNsClient(cfg, transport=httpx.MockTransport(handler)), notify_url=""
+        )
+        await dispatcher.dispatch_pushes("daily-brief", revision=1)
+        updated = store.get_device(device.device_id)
+        assert updated is not None
+        return hosts, updated
+    finally:
+        store.close()
+
+
+async def test_bad_device_token_switches_to_the_environment_that_accepts_it(tmp_path: Path) -> None:
+    hosts, device = await _dispatch(
+        tmp_path,
+        {
+            APNS_PRODUCTION_HOST: httpx.Response(400, json={"reason": "BadDeviceToken"}),
+            APNS_SANDBOX_HOST: httpx.Response(200),
+        },
+    )
+    assert hosts == [APNS_PRODUCTION_HOST, APNS_SANDBOX_HOST]
+    assert device.apns_token == "tok"
+    assert device.apns_environment == "sandbox"
+
+
+async def test_token_rejected_by_both_environments_is_cleared(tmp_path: Path) -> None:
+    bad = {"reason": "BadDeviceToken"}
+    _, device = await _dispatch(
+        tmp_path,
+        {
+            APNS_PRODUCTION_HOST: httpx.Response(400, json=bad),
+            APNS_SANDBOX_HOST: httpx.Response(400, json=bad),
+        },
+    )
+    assert device.apns_token is None
+    assert device.apns_environment == "production"
+
+
+async def test_token_is_kept_when_the_other_environment_is_unavailable(tmp_path: Path) -> None:
+    _, device = await _dispatch(
+        tmp_path,
+        {
+            APNS_PRODUCTION_HOST: httpx.Response(400, json={"reason": "BadDeviceToken"}),
+            APNS_SANDBOX_HOST: httpx.Response(503, json={"reason": "ServiceUnavailable"}),
+        },
+    )
+    assert device.apns_token == "tok"
+    assert device.apns_environment == "production"
