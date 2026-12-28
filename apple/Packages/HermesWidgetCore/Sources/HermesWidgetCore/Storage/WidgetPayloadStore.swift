@@ -40,6 +40,10 @@ public final class WidgetPayloadStore: @unchecked Sendable {
         return WidgetPayloadStore(baseDirectory: fallback)
     }
 
+    public var sizes: WidgetSizeStore {
+        WidgetSizeStore(baseDirectory: baseDirectory)
+    }
+
     private func fileURL(for widgetId: String) -> URL {
         let safe = widgetId.replacingOccurrences(of: "/", with: "_")
         return baseDirectory.appending(path: "slot_\(safe).json")

@@ -57,6 +57,7 @@ struct HermesTimelineProvider: AppIntentTimelineProvider {
                     cached = nil
                     isStale = false
                 }
+                await HermesAPIClient().reportWidgetSizesIfNeeded(credentials: credentials, store: store.sizes)
             } catch {
                 isStale = cached != nil
             }

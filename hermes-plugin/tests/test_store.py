@@ -234,6 +234,21 @@ def test_migrates_legacy_db_without_template_columns(tmp_path: Path) -> None:
             updated_at REAL NOT NULL,
             PRIMARY KEY (widget_id, device_id)
         );
+        CREATE TABLE devices (
+            device_id TEXT PRIMARY KEY,
+            device_name TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            os_version TEXT NOT NULL DEFAULT '',
+            bearer_hash TEXT NOT NULL,
+            apns_token TEXT,
+            apns_environment TEXT NOT NULL DEFAULT 'sandbox',
+            push_mode TEXT NOT NULL DEFAULT 'none',
+            active_slots_json TEXT NOT NULL DEFAULT '[]',
+            created_at REAL NOT NULL,
+            last_seen_at REAL NOT NULL
+        );
+        INSERT INTO devices (device_id, device_name, platform, bearer_hash, apns_token, created_at, last_seen_at)
+        VALUES ('dev_old', 'iPhone', 'ios', 'hash', 'tok', 100.0, 100.0);
         INSERT INTO widget_slots (widget_id, revision, etag, payload_json, updated_at)
         VALUES ('old-slot', 3, '"3-old"', '{"body":{"text":"Old","type":"text"},"schema_version":1,"title":"Old"}', 100.0);
         """
@@ -248,5 +263,9 @@ def test_migrates_legacy_db_without_template_columns(tmp_path: Path) -> None:
         assert rec.payload["title"] == "Old"
         assert rec.has_template is False
         assert rec.params is None
+        device = store.get_device("dev_old")
+        assert device is not None
+        assert device.apns_token == "tok"
+        assert device.widget_sizes == {}
     finally:
         store.close()

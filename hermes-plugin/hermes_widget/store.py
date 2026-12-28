@@ -10,7 +10,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +52,7 @@ class DeviceRecord:
     active_slots: list[str]
     created_at: float
     last_seen_at: float
+    widget_sizes: dict[str, dict[str, float]] = field(default_factory=dict)
 
     def to_public_dict(self) -> dict[str, Any]:
         return {
@@ -63,6 +64,7 @@ class DeviceRecord:
             "apns_environment": self.apns_environment,
             "push_mode": self.push_mode,
             "active_slots": list(self.active_slots),
+            "widget_sizes": {family: dict(size) for family, size in self.widget_sizes.items()},
             "created_at": self.created_at,
             "last_seen_at": self.last_seen_at,
         }
@@ -184,6 +186,7 @@ class WidgetStore:
         self._ensure_column("widget_slots", "params_json", "TEXT")
         self._ensure_column("widget_overrides", "template_json", "TEXT")
         self._ensure_column("widget_overrides", "params_json", "TEXT")
+        self._ensure_column("devices", "widget_sizes_json", "TEXT NOT NULL DEFAULT '{}'")
         self._conn.commit()
 
     def _ensure_column(self, table: str, column: str, col_def: str) -> None:
@@ -233,6 +236,7 @@ class WidgetStore:
             apns_environment=row["apns_environment"],
             push_mode=row["push_mode"],
             active_slots=[str(s) for s in active_slots],
+            widget_sizes=json.loads(row["widget_sizes_json"]),
             created_at=row["created_at"],
             last_seen_at=row["last_seen_at"],
         )
@@ -409,6 +413,22 @@ class WidgetStore:
             ).fetchone()
         assert updated is not None
         return self._row_to_device(updated)
+
+    def update_device_widget_sizes(
+        self, device_id: str, widget_sizes: dict[str, dict[str, float]]
+    ) -> DeviceRecord:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE devices SET widget_sizes_json = ? WHERE device_id = ?",
+                (json.dumps(widget_sizes, sort_keys=True), device_id),
+            )
+            self._conn.commit()
+            row = self._conn.execute(
+                "SELECT * FROM devices WHERE device_id = ?", (device_id,)
+            ).fetchone()
+        if row is None:
+            raise WidgetStoreError(f"Unknown device_id: {device_id}")
+        return self._row_to_device(row)
 
     def clear_apns_token(self, apns_token: str) -> int:
         if not apns_token:

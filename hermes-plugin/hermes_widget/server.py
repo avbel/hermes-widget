@@ -7,7 +7,7 @@ import gzip
 import hmac
 import json
 import time
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
@@ -38,6 +38,15 @@ class PushTokenRequest(BaseModel):
     push_mode: str = "none"
     os_version: str | None = None
     active_slots: list[str] | None = None
+
+
+class WidgetSize(BaseModel):
+    width: float = Field(gt=0, le=2000)
+    height: float = Field(gt=0, le=2000)
+
+
+class WidgetSizesRequest(BaseModel):
+    widget_sizes: dict[Literal["small", "medium", "large", "extraLarge"], WidgetSize]
 
 
 class InternalNotifyRequest(BaseModel):
@@ -230,6 +239,25 @@ def create_app(
                 push_mode=body.push_mode,
                 os_version=body.os_version,
                 active_slots=body.active_slots,
+            )
+        except WidgetStoreError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        return {"device": updated.to_public_dict()}
+
+    @app.post("/v1/devices/{device_id}/widget-sizes")
+    async def report_widget_sizes(
+        device_id: str,
+        body: WidgetSizesRequest,
+        device: DeviceRecord = Depends(require_device),
+    ) -> dict[str, Any]:
+        if device.device_id != device_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Device token may only update its own widget sizes.",
+            )
+        try:
+            updated = store.update_device_widget_sizes(
+                device_id, body.model_dump()["widget_sizes"]
             )
         except WidgetStoreError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

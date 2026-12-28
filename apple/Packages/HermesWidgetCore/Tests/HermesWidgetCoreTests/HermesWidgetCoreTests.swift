@@ -345,3 +345,23 @@ private func fixturesRoot() -> URL {
     #expect(SemanticVersion(parsing: "abc") == nil)
     #expect(SemanticVersion(parsing: "-1.0.0") == nil)
 }
+
+@Test func widgetSizesArePendingUntilReportedToTheCurrentDevice() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "widget-sizes-\(UUID().uuidString)")
+    let sizes = WidgetPayloadStore(baseDirectory: dir).sizes
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    #expect(sizes.pendingSizes(deviceId: "dev_a") == nil)
+
+    sizes.record(CGSize(width: 308, height: 132), for: .medium)
+    sizes.record(.zero, for: .small)
+    let pending = try #require(sizes.pendingSizes(deviceId: "dev_a"))
+    #expect(pending == ["medium": WidgetContentSize(width: 308, height: 132)])
+
+    sizes.markReported(pending, deviceId: "dev_a")
+    #expect(sizes.pendingSizes(deviceId: "dev_a") == nil)
+    #expect(sizes.pendingSizes(deviceId: "dev_b") == pending)
+
+    sizes.record(CGSize(width: 132, height: 132), for: .small)
+    #expect(sizes.pendingSizes(deviceId: "dev_a")?.count == 2)
+}

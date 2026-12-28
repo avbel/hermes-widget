@@ -234,3 +234,28 @@ def test_gzip_disabled_when_min_bytes_zero_and_sse_never_compressed(tmp_path: Pa
                 assert first_line == "event: connected"
     finally:
         store.close()
+
+
+def test_device_reports_widget_sizes(tmp_path: Path) -> None:
+    store = WidgetStore(tmp_path / "state.db")
+    try:
+        with TestClient(create_app(store, internal_token="secret-internal")) as client:
+            token, _ = store.create_pairing_token()
+            paired = store.pair_device(pairing_token=token, device_name="iPhone", platform="ios")
+            url = f"/v1/devices/{paired.device.device_id}/widget-sizes"
+            headers = {"Authorization": f"Bearer {paired.bearer_token}"}
+            body = {"widget_sizes": {"medium": {"width": 308, "height": 132}}}
+
+            assert paired.device.to_public_dict()["widget_sizes"] == {}
+            assert client.post(url, json=body).status_code == 401
+            assert (
+                client.post("/v1/devices/dev_other/widget-sizes", headers=headers, json=body).status_code
+                == 403
+            )
+            for bad in ({"huge": {"width": 1, "height": 1}}, {"small": {"width": 0, "height": 10}}):
+                assert client.post(url, headers=headers, json={"widget_sizes": bad}).status_code == 422
+
+            assert client.post(url, headers=headers, json=body).status_code == 200
+            assert store.list_devices()[0].to_public_dict()["widget_sizes"] == body["widget_sizes"]
+    finally:
+        store.close()

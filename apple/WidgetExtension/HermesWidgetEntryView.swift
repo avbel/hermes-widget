@@ -7,6 +7,7 @@ struct HermesWidgetEntryView: View {
     let entry: HermesTimelineEntry
 
     @Environment(\.widgetFamily) private var widgetFamily
+    @Environment(\.showsWidgetContainerBackground) private var showsContainerBackground
 
     private var familyKey: WidgetFamilyKey {
         switch widgetFamily {
@@ -26,9 +27,23 @@ struct HermesWidgetEntryView: View {
                 isStale: entry.isStale
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background {
+                // StandBy and similar contexts drop the background and use other margins, so they are not measured.
+                if showsContainerBackground {
+                    GeometryReader { proxy in
+                        measuredArea(proxy.size)
+                    }
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .containerBackground(.fill.tertiary, for: .widget)
+    }
+
+    // Widgets never run onAppear or onGeometryChange, so the size is recorded while the body is evaluated.
+    private func measuredArea(_ size: CGSize) -> Color {
+        AppConfig.makeStore().sizes.record(size, for: familyKey)
+        return .clear
     }
 }

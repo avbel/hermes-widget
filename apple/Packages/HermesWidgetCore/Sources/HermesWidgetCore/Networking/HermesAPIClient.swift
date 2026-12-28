@@ -121,6 +121,26 @@ public struct HermesAPIClient: Sendable {
         return try decoder.decode(Wrapper.self, from: data).device
     }
 
+    /// Best effort: plugins without this endpoint return 404, and unsent sizes are retried on the next sync.
+    public func reportWidgetSizesIfNeeded(credentials: HermesCredentials, store: WidgetSizeStore) async {
+        guard let sizes = store.pendingSizes(deviceId: credentials.deviceId),
+            let body = try? encoder.encode(["widget_sizes": sizes])
+        else {
+            return
+        }
+        let url = endpoint(baseURL: credentials.baseURL, path: "v1/devices/\(credentials.deviceId)/widget-sizes")
+        var req = authorizedRequest(url: url, token: credentials.bearerToken)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        guard let (data, resp) = try? await session.data(for: req),
+            (try? ensureOK(resp, data: data)) != nil
+        else {
+            return
+        }
+        store.markReported(sizes, deviceId: credentials.deviceId)
+    }
+
     public func listSlots(credentials: HermesCredentials) async throws -> [WidgetSlotSummary] {
         let url = endpoint(baseURL: credentials.baseURL, path: "v1/widgets")
         let req = authorizedRequest(url: url, token: credentials.bearerToken)

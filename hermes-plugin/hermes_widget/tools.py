@@ -15,11 +15,13 @@ _DSL_GUIDE = (
     "overflow?: 'auto'|'fit'|'truncate', body: WidgetNode, families?: {small?, medium?, large?, extraLarge?}}. "
     "overflow controls height handling (default 'auto': scales down to 0.80x then clips with bottom fade; "
     "'fit': scales down to 0.50x for dense diagrams/canvases; 'truncate': keeps 1.0x and clips). "
-    "Target family point budgets so content fits cleanly: "
-    "small ~150x150pt (1-2 focal metrics/gauge, 2-4 short lines), "
-    "medium ~320x150pt (2-col HStack or compact chart + 2-3 rows), "
-    "large ~320x340pt (header + gauges/chart + 4-6 rows), "
-    "extraLarge ~500x340pt (multi-column dashboard). "
+    "Use widget_sizes from widget_list_devices as the exact point budget; when a family is missing there, use these "
+    "(usable area, system margins already subtracted, so no root padding): "
+    "small 123x123pt (1-2 focal metrics/gauge, 2-4 short lines), "
+    "medium 297x123pt (2-col HStack or compact chart + 2-3 rows), "
+    "large 297x310pt (header + gauges/chart + 4-6 rows), "
+    "extraLarge 600x273pt (multi-column dashboard). "
+    "Always set height on canvas (it collapses without it); a spacer in a vstack does not push content down. "
     "WidgetNode types: vstack, hstack, grid, text (supports inline markdown: true), symbol (SF Symbol name), "
     "metric (label, value, delta?), progress (value, total?), chart (line|area|bar, points: [{label,value}]), "
     "badge, divider, spacer, canvas (view_box: [w,h], height?, ops: [rect|roundedRect|circle|arc|line|polyline|text|symbol|linearGradient]). "
@@ -88,7 +90,8 @@ WIDGET_LIST_SCHEMA: dict[str, Any] = {
 
 WIDGET_LIST_DEVICES_SCHEMA: dict[str, Any] = {
     "name": "widget_list_devices",
-    "description": "List paired Apple devices with platform, OS version, push mode, APNs status, and active widget slots.",
+    "description": "List paired Apple devices with platform, OS version, push mode, APNs status, active widget slots, "
+    "and widget_sizes: the measured usable point area per family. Call before designing a layout.",
     "parameters": {
         "type": "object",
         "properties": {},

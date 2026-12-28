@@ -14,7 +14,7 @@ Use this skill whenever creating, updating, or clearing widgets with `widget_upd
 
 ## 1. Workflow
 
-1. Call `widget_list_devices()` when unsure which devices are paired, what `platform`/`push_mode` they support, or which `active_slots` are placed on a Home Screen / Desktop.
+1. Call `widget_list_devices()` when unsure which devices are paired, what `platform`/`push_mode` they support, or which `active_slots` are placed on a Home Screen / Desktop. **Always call it before designing or changing a layout**: `widget_sizes` holds the exact usable area of each family on that device (Section 2).
 2. Call `widget_list()` to reuse existing `widget_id` slots instead of spawning duplicates, and check each slot's `has_template`, `template_vars`, and current `params`.
 3. Call `widget_update(widget_id, payload=None, params=None, device_id=None)`:
    - **Prefer templates by default** whenever creating a widget whose data may change over time (dashboards, metrics, statuses, counters, schedules, cron-updated cards): put Jinja2 `{{ ... }}` placeholders in data fields and pass initial values in `params`.
@@ -25,14 +25,47 @@ Use this skill whenever creating, updating, or clearing widgets with `widget_upd
 
 ## 2. Family Size Budgets
 
-Design for the actual usable point area (subtracting WidgetKit's inner margins):
+**Use measured sizes first.** `widget_list_devices()` returns `widget_sizes` per device, e.g. `{"medium": {"width": 308, "height": 132}}`: the content area in points, measured by the widget itself with margins already subtracted. For a shared slot shown on several devices, design to the smallest width and height among them, or send a per-device override. A family is missing until a widget of that size has been rendered on the device and synced; use the table below for it.
 
-| Family | Approx. Usable Area | Ideal Density |
-| --- | --- | --- |
-| `small` | ~150×150 pt | 1–2 focal metrics or 1 compact gauge, 2–4 short lines |
-| `medium` | ~320×150 pt | 2-column `hstack` or compact chart/gauge + 2–3 short rows |
-| `large` | ~320×340 pt | Header + 2–3 KPI/gauge row + chart or 4–6 list rows |
-| `extraLarge` | ~500×340 pt | Multi-column dashboard (`grid` or side-by-side `vstack`s) |
+The system already insets widget content by about 16 pt on every edge, and the app adds nothing on top. All sizes below are the area **left after** those margins (`frame − 32` on each axis), so lay out edge to edge inside them.
+
+| Family | Design to (fits current iPhones) | iPhone range | iPad range | Ideal Density |
+| --- | --- | --- | --- | --- |
+| `small` | **123×123 pt** | 123–138 square | 109–156 square | 1–2 focal metrics or 1 compact gauge, 2–4 short lines |
+| `medium` | **297×123 pt** | 297–332 × 123–138 | 273–380 × 109–156 | 2-column `hstack` or compact chart/gauge + 2–3 short rows |
+| `large` | **297×310 pt** | 297–332 × 313–350 | 273–380 square | Header + 2–3 KPI/gauge row + chart or 4–6 list rows |
+| `extraLarge` | **600×273 pt** (iPad) | n/a | 602–828 × 273–380 | Multi-column dashboard (`grid` or side-by-side `vstack`s) |
+
+Mac desktop widgets have smaller margins, but their sizes are not published, so keep to the "Design to" column.
+
+Smaller iPads (mini, 9.7", 10.2") fall below the iPhone budgets in height; `"overflow": "auto"` absorbs that by scaling to 0.80×.
+
+**Padding rules**
+
+- Leave `padding` off the root node. Root `padding: 16` doubles the margin and shrinks `medium` from 297×123 to 265×91.
+- Use `padding` only on inner groups, and `spacing` 4–8 (`small`/`medium`) or 8–10 (`large`/`extraLarge`) between rows.
+
+**Check the height before sending.** Add up the rows plus `spacing × (rows − 1)`; the total must fit the family's height. Approximate heights at the default iOS text size:
+
+| Element | Height |
+| --- | --- |
+| `caption2` / `caption` / `footnote` line | 13 / 16 / 18 pt |
+| `subheadline` / `callout` / `headline`, `body` line | 20 / 21 / 22 pt |
+| `title2` / `title` / `largeTitle` line | 28 / 34 / 41 pt |
+| `badge` | 19 pt |
+| `metric` | 43 pt |
+| `progress` with label / without | 23 / 4 pt |
+| `chart` | its `height` (default 64) |
+
+Example for `medium`: headline 22 + metric 43 + progress 23 + 2 × 6 spacing = 100 pt, which fits 123. A 64 pt chart in place of the progress bar makes 141 pt, which does not.
+
+The overflow setting only reacts to **height**. Content that is too wide is truncated or squeezed, so budget columns too: two `medium` columns with 12 pt spacing get about 142 pt each.
+
+**Layout traps**
+
+- Always set `height` on `canvas`. Without it the drawing collapses to a strip about 10 pt tall.
+- For a full-bleed canvas, match `view_box` to the budget, e.g. `"view_box": [297, 123], "height": 123`. A different aspect ratio is letterboxed, not stretched.
+- A `spacer` inside a `vstack` does not push content to the bottom, because content takes its natural height from the top. Fill leftover height with a taller `chart`/`canvas` or more `spacing`. A `spacer` inside an `hstack` works normally.
 
 Prefer supplying `families` (`small`, `medium`, `large`, `extraLarge`) whenever one slot might be placed at different sizes instead of cramming a `large` layout into `body`.
 
@@ -217,7 +250,6 @@ Mark background tracks `"accented": false` and focal arcs/values `"accented": tr
         { "type": "progress", "label": "Stages Completed", "value": 3, "total": 3, "color": "positive", "show_value": true, "accented": true },
         { "type": "divider" },
         { "type": "text", "text": "**Build** · 18m\n**Test** · 52m\n**Deploy** · 28m", "markdown": true, "style": "subheadline", "line_limit": 4 },
-        { "type": "spacer" },
         { "type": "text", "text": "Total: **1h 38m**", "markdown": true, "style": "footnote", "color": "secondary", "line_limit": 1 }
       ]
     }

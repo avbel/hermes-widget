@@ -77,6 +77,7 @@ final class LiveSyncController {
         do {
             let fetched = try await api.listSlots(credentials: credentials)
             slots = fetched
+            await api.reportWidgetSizesIfNeeded(credentials: credentials, store: store.sizes)
             do {
                 try store.saveSlots(fetched)
                 lastError = nil
