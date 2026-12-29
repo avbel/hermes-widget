@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hermes Widget</string>
+    <string name="widget_label">Hermes AI Widget</string>
+    <string name="widget_description">Live declarative widgets pushed by Hermes Agent.</string>
+</resources>

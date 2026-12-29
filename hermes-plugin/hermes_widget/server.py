@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .apns import APNsClient
+from .fcm import FCMClient
 from .store import DeviceRecord, WidgetStore, WidgetStoreError
 from .version import API_VERSION, PLUGIN_NAME, PLUGIN_VERSION
 
@@ -29,11 +30,13 @@ class PairDeviceRequest(BaseModel):
     apns_environment: str = Field(default="sandbox")
     push_mode: str = Field(default="none")
     apns_token: str | None = None
+    push_token: str | None = None
     active_slots: list[str] = Field(default_factory=list)
 
 
 class PushTokenRequest(BaseModel):
     apns_token: str | None = None
+    push_token: str | None = None
     apns_environment: str = "sandbox"
     push_mode: str = "none"
     os_version: str | None = None
@@ -158,6 +161,7 @@ def create_app(
     store: WidgetStore,
     *,
     apns_client: APNsClient | None = None,
+    fcm_client: FCMClient | None = None,
     internal_token: str | None = None,
     sse_keepalive_seconds: float = 25.0,
     gzip_min_bytes: int = DEFAULT_GZIP_MIN_BYTES,
@@ -167,6 +171,7 @@ def create_app(
     app.state.store = store
     app.state.hub = hub
     app.state.apns_client = apns_client
+    app.state.fcm_client = fcm_client
     app.state.gzip_min_bytes = gzip_min_bytes
 
     async def require_device(
@@ -194,6 +199,7 @@ def create_app(
             "plugin_version": PLUGIN_VERSION,
             "api_version": API_VERSION,
             "apns_configured": apns_client is not None,
+            "fcm_configured": fcm_client is not None,
             "timestamp": time.time(),
         }
 
@@ -207,7 +213,7 @@ def create_app(
                 os_version=body.os_version,
                 apns_environment=body.apns_environment,
                 push_mode=body.push_mode,
-                apns_token=body.apns_token,
+                apns_token=body.push_token or body.apns_token,
                 active_slots=body.active_slots,
             )
         except WidgetStoreError as exc:
@@ -234,7 +240,7 @@ def create_app(
         try:
             updated = store.update_device_push(
                 device_id,
-                apns_token=body.apns_token,
+                apns_token=body.push_token or body.apns_token,
                 apns_environment=body.apns_environment,
                 push_mode=body.push_mode,
                 os_version=body.os_version,

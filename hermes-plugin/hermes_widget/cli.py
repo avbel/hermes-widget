@@ -11,6 +11,7 @@ import urllib.parse
 from typing import Sequence
 
 from .apns import APNsClient, APNsConfig
+from .fcm import FCMClient, FCMConfig
 from .server import DEFAULT_GZIP_MIN_BYTES
 from .store import DEFAULT_DB_PATH, WidgetStore
 from .version import API_VERSION, PLUGIN_NAME, PLUGIN_VERSION
@@ -85,10 +86,13 @@ def dispatch_parsed(args: argparse.Namespace, *, store: WidgetStore | None = Non
 
             apns_cfg = APNsConfig.from_env()
             apns_client = APNsClient(apns_cfg) if apns_cfg else None
+            fcm_cfg = FCMConfig.from_env()
+            fcm_client = FCMClient(fcm_cfg) if fcm_cfg else None
             internal_token = os.environ.get("HERMES_WIDGET_INTERNAL_TOKEN")
             app = create_app(
                 st,
                 apns_client=apns_client,
+                fcm_client=fcm_client,
                 internal_token=internal_token,
                 gzip_min_bytes=args.gzip_min_bytes,
             )
@@ -117,12 +121,14 @@ def dispatch_parsed(args: argparse.Namespace, *, store: WidgetStore | None = Non
 
         if command == "status":
             apns_cfg = APNsConfig.from_env()
+            fcm_cfg = FCMConfig.from_env()
             report = {
                 "plugin": PLUGIN_NAME,
                 "plugin_version": PLUGIN_VERSION,
                 "api_version": API_VERSION,
                 "db_path": str(st.db_path),
                 "apns_configured": apns_cfg is not None,
+                "fcm_configured": fcm_cfg is not None,
                 "devices": [d.to_public_dict() for d in st.list_devices()],
                 "widgets": st.list_widgets(),
             }
@@ -134,6 +140,26 @@ def dispatch_parsed(args: argparse.Namespace, *, store: WidgetStore | None = Non
             return 0
 
         if command == "test-push":
+            device = st.get_device(args.device_id)
+            if device is None:
+                print(f"Unknown device_id: {args.device_id}", file=sys.stderr)
+                return 1
+            if device.push_mode == "fcm":
+                fcm_cfg = FCMConfig.from_env()
+                if fcm_cfg is None:
+                    print(
+                        "FCM is not configured. Set HERMES_FCM_SERVICE_ACCOUNT_PATH "
+                        "(or place fcm-service-account.json in $HERMES_HOME/widget/).",
+                        file=sys.stderr,
+                    )
+                    return 2
+                fcm_client = FCMClient(fcm_cfg)
+                result = asyncio.run(fcm_client.send_update(device, widget_id=args.widget_id))
+                if result.should_delete_token and result.token:
+                    st.clear_apns_token(result.token)
+                print(json.dumps(result.__dict__, indent=2))
+                return 0 if result.ok else 1
+
             apns_cfg = APNsConfig.from_env()
             if apns_cfg is None:
                 print(
@@ -142,10 +168,6 @@ def dispatch_parsed(args: argparse.Namespace, *, store: WidgetStore | None = Non
                     file=sys.stderr,
                 )
                 return 2
-            device = st.get_device(args.device_id)
-            if device is None:
-                print(f"Unknown device_id: {args.device_id}", file=sys.stderr)
-                return 1
             client = APNsClient(apns_cfg)
             result = asyncio.run(client.send_update(device, widget_id=args.widget_id))
             if result.ok and result.environment != device.apns_environment:

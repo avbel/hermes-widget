@@ -1,4 +1,4 @@
-"""Coordinates store writes, APNs pushes, and loopback SSE daemon notifications."""
+"""Coordinates store writes, APNs/FCM pushes, and loopback SSE daemon notifications."""
 
 from __future__ import annotations
 
@@ -10,9 +10,12 @@ from typing import Any
 import httpx
 
 from .apns import APNsClient, APNsConfig, APNsResult
+from .fcm import FCMClient, FCMConfig, FCMResult
 from .store import WidgetRecord, WidgetStore
 
 logger = logging.getLogger(__name__)
+
+PushResult = APNsResult | FCMResult
 
 
 def default_notify_url() -> str:
@@ -25,6 +28,7 @@ class WidgetDispatcher:
         store: WidgetStore,
         *,
         apns_client: APNsClient | None = None,
+        fcm_client: FCMClient | None = None,
         notify_url: str | None = None,
         internal_token: str | None = None,
         notify_transport: httpx.AsyncBaseTransport | None = None,
@@ -34,6 +38,10 @@ class WidgetDispatcher:
             cfg = APNsConfig.from_env()
             apns_client = APNsClient(cfg) if cfg is not None else None
         self.apns_client = apns_client
+        if fcm_client is None:
+            fcm_cfg = FCMConfig.from_env()
+            fcm_client = FCMClient(fcm_cfg) if fcm_cfg is not None else None
+        self.fcm_client = fcm_client
         self.notify_url = notify_url if notify_url is not None else default_notify_url()
         self.internal_token = (
             internal_token
@@ -65,25 +73,49 @@ class WidgetDispatcher:
         *,
         device_id: str | None = None,
         revision: int | None = None,
-    ) -> list[APNsResult]:
-        if self.apns_client is None:
+        event: str = "widget_updated",
+    ) -> list[PushResult]:
+        if self.apns_client is None and self.fcm_client is None:
             return []
         targets = self.store.get_push_targets(widget_id, device_id=device_id)
         if not targets:
             return []
-        tasks = [
-            self.apns_client.send_update(dev, widget_id=widget_id, revision=revision)
-            for dev in targets
-        ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        outcomes: list[APNsResult] = []
-        for dev, result in zip(targets, results):
+        selected: list[tuple[Any, Any]] = []
+        for dev in targets:
+            if dev.push_mode == "fcm":
+                if self.fcm_client is not None:
+                    selected.append(
+                        (
+                            dev,
+                            self.fcm_client.send_update(
+                                dev, widget_id=widget_id, revision=revision, event=event
+                            ),
+                        )
+                    )
+            elif self.apns_client is not None:
+                selected.append(
+                    (
+                        dev,
+                        self.apns_client.send_update(
+                            dev, widget_id=widget_id, revision=revision
+                        ),
+                    )
+                )
+        if not selected:
+            return []
+        devs = [d for d, _ in selected]
+        coros = [c for _, c in selected]
+        results = await asyncio.gather(*coros, return_exceptions=True)
+        outcomes: list[PushResult] = []
+        for dev, result in zip(devs, results):
             if isinstance(result, Exception):
-                logger.warning("APNs push error for device %s: %s", dev.device_id, result)
+                logger.warning("Push error for device %s (%s): %s", dev.device_id, dev.push_mode, result)
                 continue
+            label = "FCM" if result.push_mode == "fcm" else "APNs"
             if result.ok:
                 logger.info(
-                    "APNs push ok: device=%s widget=%s env=%s mode=%s status=%d",
+                    "%s push ok: device=%s widget=%s env=%s mode=%s status=%d",
+                    label,
                     result.device_id,
                     widget_id,
                     result.environment,
@@ -92,7 +124,8 @@ class WidgetDispatcher:
                 )
             else:
                 logger.warning(
-                    "APNs push failed: device=%s widget=%s env=%s mode=%s status=%d reason=%s",
+                    "%s push failed: device=%s widget=%s env=%s mode=%s status=%d reason=%s",
+                    label,
                     result.device_id,
                     widget_id,
                     result.environment,
@@ -100,7 +133,11 @@ class WidgetDispatcher:
                     result.status_code,
                     result.reason,
                 )
-            if result.ok and result.environment != dev.apns_environment:
+            if (
+                result.push_mode != "fcm"
+                and result.ok
+                and result.environment != dev.apns_environment
+            ):
                 self.store.set_apns_environment(dev.device_id, result.environment)
             if result.should_delete_token and result.token:
                 self.store.clear_apns_token(result.token)
@@ -114,7 +151,7 @@ class WidgetDispatcher:
         *,
         params: dict[str, Any] | None = None,
         device_id: str | None = None,
-    ) -> tuple[WidgetRecord, list[APNsResult], bool]:
+    ) -> tuple[WidgetRecord, list[PushResult], bool]:
         record = self.store.upsert_widget(
             widget_id, payload, params=params, device_id=device_id
         )
@@ -130,7 +167,10 @@ class WidgetDispatcher:
         notified, push_results = await asyncio.gather(
             self.notify_event(event),
             self.dispatch_pushes(
-                record.widget_id, device_id=record.device_id, revision=record.revision
+                record.widget_id,
+                device_id=record.device_id,
+                revision=record.revision,
+                event="widget_updated",
             ),
         )
         return record, push_results, notified
@@ -140,7 +180,7 @@ class WidgetDispatcher:
         widget_id: str,
         *,
         device_id: str | None = None,
-    ) -> tuple[int, list[APNsResult], bool]:
+    ) -> tuple[int, list[PushResult], bool]:
         deleted = self.store.clear_widget(widget_id, device_id=device_id)
         event = {
             "event": "widget_cleared",
@@ -150,6 +190,8 @@ class WidgetDispatcher:
         }
         notified, push_results = await asyncio.gather(
             self.notify_event(event),
-            self.dispatch_pushes(widget_id, device_id=device_id),
+            self.dispatch_pushes(
+                widget_id, device_id=device_id, event="widget_cleared"
+            ),
         )
         return deleted, push_results, notified

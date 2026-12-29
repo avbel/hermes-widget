@@ -27,7 +27,7 @@ def default_db_path() -> Path:
 
 DEFAULT_DB_PATH = default_db_path()
 
-VALID_PUSH_MODES = frozenset({"widget", "background", "none"})
+VALID_PUSH_MODES = frozenset({"widget", "background", "fcm", "none"})
 VALID_APNS_ENVS = frozenset({"sandbox", "production"})
 
 
@@ -770,13 +770,13 @@ class WidgetStore:
     def get_push_targets(
         self, widget_id: str, *, device_id: str | None = None
     ) -> list[DeviceRecord]:
-        """Return devices that should receive an APNs push for this update."""
+        """Return devices that should receive a push (APNs or FCM) for this update."""
         with self._lock:
             if device_id is not None:
                 rows = self._conn.execute(
                     """
                     SELECT * FROM devices
-                    WHERE device_id = ? AND apns_token IS NOT NULL AND push_mode IN ('widget', 'background')
+                    WHERE device_id = ? AND apns_token IS NOT NULL AND push_mode IN ('widget', 'background', 'fcm')
                     """,
                     (device_id,),
                 ).fetchall()
@@ -792,7 +792,7 @@ class WidgetStore:
             rows = self._conn.execute(
                 """
                 SELECT * FROM devices
-                WHERE apns_token IS NOT NULL AND push_mode IN ('widget', 'background')
+                WHERE apns_token IS NOT NULL AND push_mode IN ('widget', 'background', 'fcm')
                 """
             ).fetchall()
 
